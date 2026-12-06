@@ -39,20 +39,6 @@ The latest precompiled executable is available from the **Releases** page.
 
 If you want to inspect, modify, or contribute to the project, the complete source code is available in this repository.
 
-> [!IMPORTANT]
-> **Project Status: Work in Progress**
->
-> WindowRatioLock is still a work in progress. Although it is stable and works well for my own use cases, the codebase is currently not as clean or well-structured as I would like, and many comments are still written in German.
->
-> The project was developed with the assistance of AI as my first larger programming project. There may still be bugs, edge cases, or compatibility issues with certain applications.
->
-> Feedback, bug reports, suggestions, and pull requests are greatly appreciated.
->
-> **Planned features**
->
-> * Manual viewport offset adjustment for applications where **Content Mode** does not correctly detect the application's content area.
-> * General code cleanup and refactoring.
-
 ## Installation:
 
 1. Download the latest **WindowRatioLock** ZIP archive from the **Releases** section.
