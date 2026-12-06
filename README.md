@@ -28,7 +28,10 @@
 ## Screenshots:
 
 <p align="center">
-  <img src="Media/WindowRatioLock.jpg" width="70%" alt="Settings">
+  <img src="Media/WindowRatioLock Dark V.2.0.jpg" width="70%" alt="Settings">
+  
+<p align="center">
+  <img src="Media/WindowRatioLock Light V.2.0.jpg" width="70%" alt="Settings">
   
   <img src="Media/Tray.JPG" width="20%" alt="Tray menu">
 </p>
