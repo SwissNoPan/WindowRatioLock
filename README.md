@@ -11,7 +11,7 @@
 </p>
 
 ## Features:
-- **Custom Aspect Ratios** - Define your custom aspect ratio for any window.
+- **Custom Aspect Ratios** - Define your custom aspect ratio for any application.
 - **Live Window Adjustment** - Automatically maintains the selected aspect ratio in real time while resizing a window.
 - **Per-Application Configuration** - Configure different aspect ratios and settings for individual applications.
 - **Two resize modes:**
