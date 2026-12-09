@@ -6,24 +6,26 @@
 
 <p align="center">
   <strong>
-    WindowRatioLock automatically maintains user-defined window aspect ratios
-    while resizing application windows on Windows 10/11.
+    WindowRatioLock keeps your windows at a custom aspect ratio, even while resizing them manuelly.
   </strong>
 </p>
 
 ## Features:
-- Maintain user-defined window aspect ratios while resizing
-- Per-application configuration
-- Two resize modes:
-  - **Window Mode** – maintains the aspect ratio of the entire window
-  - **Content Mode** – maintains the aspect ratio of the application's content area
-- Two anchor positions:
-  - **Top-Left** – keeps the top-left corner fixed while resizing
-  - **Center** – resizes symmetrically around the window center
-- Multi-language interface
-- System tray integration
-- Optional automatic startup with Windows
-- Lightweight
+- **Custom Aspect Ratios** - Define your custom aspect ratio for any window.
+- **Live Window Adjustment** - Automatically maintains the selected aspect ratio in real time while resizing a window.
+- **Per-Application Configuration** - Configure different aspect ratios and settings for individual applications.
+- **Two resize modes:**
+  - **Window Mode** – Maintains the aspect ratio of the entire window, including its border and title bar.
+  - **Content Mode** – Maintains the aspect ratio of the application's content area, excluding window border and titel bar.
+- **Two anchor positions:**
+  - **Top-Left** – Maintains the standard Windows resizing behavio, Keeps the top-left corner fixed while resizing.
+  - **Center** – Resizes symmetrically around the center of the window.
+- **Multi-language interface** - Available in multiple languages (AI-translated).
+- **Configurable Hotkeys** - Use keyboard shortcuts to quickly control WindowRatioLock.
+- **Intuitive GUI** - Manage your application profiles, aspect ratios, resize modes, and other settings through an easy-to-use graphical interface.
+- **System tray integration** - Access WindowRatioLock conveniently from the Windows system tray.
+- **Atomatic startup** - Optionally launch WindowRatioLock automatically when Windows starts.
+- **Lightweight** - Designed to run quietly in the background without getting in your way.
 
 ## Screenshots:
 
