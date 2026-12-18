@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; Settings - settings window (autosave, no "Save" button)
@@ -53,7 +53,7 @@ OpenSettings(*)
     UI.MakeCard(g, 20, 20, 250, 622, Tx("Programs"), DrawSidebarCard)
 
     st.List := UIList(g, 30, 62, 230, 338, SUI_OnSelect)
-    st.AddBtn := UIButton(g, 30, 408, 138, 38, "+  " Tx("UI_Add"), (*) => PickWindow(AddProgramFromClick), "accent")
+    st.AddBtn := UIButton(g, 30, 408, 138, 38, "+  " Tx("UI_Add"), (*) => PickWindow(AddProgramFromClick, "PickAdd"), "accent")
     st.RemoveBtn := UIButton(g, 176, 408, 84, 38, Tx("UI_Remove"), SUI_Remove, "danger")
 
     ; global switches
@@ -166,7 +166,7 @@ OpenSettings(*)
 
 DrawSidebarCard(cv)
 {
-    cv.Text("V.2.0", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
+    cv.Text("V.2.1", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
     cv.RRect(20, 434, 210, 1, 0.5, UI.BORDER)
     cv.Text(Tx("UI_LockActive"), 20, 442, 170, 28, UI.TEXT, 13.5)
     cv.Text(Tx("UI_Autostart"), 20, 474, 170, 28, UI.TEXT, 13.5)
@@ -254,6 +254,29 @@ SettingsProgramAdded(name)
 
     if IsObject(SUI)
         SUI_Refresh(name)
+}
+
+; Called from outside after programs were removed or paused (rebuilds the list)
+SettingsReloadList()
+{
+    global SUI
+
+    if !IsObject(SUI)
+        return
+
+    ; The program was changed from outside (hotkey): the window still shows the OLD values,
+    ; so a pending commit must be dropped - committing it would write them back and undo the change.
+    SetTimer(SUI_Commit, 0)
+    SUI_Refresh(SUI.Current)
+}
+
+; Writes pending edits of the window to the program (call BEFORE a program is changed from outside)
+SettingsFlush()
+{
+    global SUI
+
+    if IsObject(SUI)
+        SUI_Flush()
 }
 
 ; Called from outside after values of a program changed
