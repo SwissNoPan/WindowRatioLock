@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; UI - modern dark/light theme toolkit based on GDI+
