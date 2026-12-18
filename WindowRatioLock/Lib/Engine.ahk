@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; Engine - applying the aspect ratio
@@ -13,10 +13,28 @@ global Engine := {
     Busy: false,
     Drag: Map(),         ; hwnd -> window rectangle when the drag started
     Checked: Map(),      ; hwnd -> true (window was handled on startup/appearance)
-    Own: 0               ; state of the live adjustment (own drag loop)
+    Own: 0,              ; state of the live adjustment (own drag loop)
+    DragPos: Map(),      ; hwnd -> position mode (CENTER/TOPLEFT) that was in effect when the drag started
+    Known: Map(),        ; hwnd -> Program, for all open windows of configured programs
+    Pending: Map(),      ; hwnd -> true, windows whose layout changed and must be re-checked
+    ReapplyLog: Map(),   ; hwnd -> tick counts of recent automatic re-applications (flap protection)
+    LastForeground: 0    ; last foreground window that is not one of ours
 }
 
-global Hooks := {Move: 0, Show: 0, Callback: 0}
+global Hooks := {Move: 0, Show: 0, Fore: 0, Callback: 0}
+
+
+; Position mode that applies right now: the program's setting, or - while the "hold to invert"
+; hotkey is held - the opposite one.
+EffectivePosition(prog)
+{
+    global Cfg
+
+    if Cfg.PosOverride
+        return (prog.Position = "CENTER") ? "TOPLEFT" : "CENTER"
+
+    return prog.Position
+}
 
 
 RatioOk(w, h, prog)
@@ -30,6 +48,49 @@ RatioOk(w, h, prog)
 
     ; ... or deviation within the configured tolerance
     return (Abs(w / h - prog.RatioW / prog.RatioH) <= prog.Tolerance / 100)
+}
+
+; Minimum / maximum window size the target program allows (WM_GETMINMAXINFO).
+; Knowing them up front means we never ask for a size the window will refuse -
+; a refused size used to push a centered window sideways ("jumping").
+; A value of 0 means "no limit known".
+TrackLimits(hwnd)
+{
+    mmi := Buffer(40, 0)
+    NumPut("Int", 32767, "Int", 32767, mmi, 32)        ; ptMaxTrackSize: start with "huge"
+    result := 0
+
+    ok := DllCall("SendMessageTimeoutW", "Ptr", hwnd, "UInt", 0x24, "Ptr", 0, "Ptr", mmi.Ptr
+        , "UInt", 2, "UInt", 150, "Ptr*", &result, "Ptr")
+
+    if !ok
+        return {MinW: 0, MinH: 0, MaxW: 0, MaxH: 0}
+
+    maxW := NumGet(mmi, 32, "Int")
+    maxH := NumGet(mmi, 36, "Int")
+
+    return {
+        MinW: Max(0, NumGet(mmi, 24, "Int")),
+        MinH: Max(0, NumGet(mmi, 28, "Int")),
+        MaxW: (maxW > 0 && maxW < 30000) ? maxW : 0,
+        MaxH: (maxH > 0 && maxH < 30000) ? maxH : 0
+    }
+}
+
+; Smallest / largest allowed content width for a ratio, given the window limits and the chrome
+; Returns {Lo, Hi}
+ContentWidthLimits(lim, chromeW, chromeH, rw, rh)
+{
+    lo := Max(1, lim.MinW - chromeW, (lim.MinH - chromeH) * rw / rh)
+    hi := 1000000
+
+    if (lim.MaxW > 0)
+        hi := Min(hi, lim.MaxW - chromeW)
+
+    if (lim.MaxH > 0)
+        hi := Min(hi, (lim.MaxH - chromeH) * rw / rh)
+
+    return {Lo: lo, Hi: Max(lo, hi)}
 }
 
 ; start (optional): {Driver: "W"|"H", AnchorRight, AnchorBottom}
@@ -49,8 +110,16 @@ ApplyRatio(hwnd, prog, start := 0, allowVerify := true)
     try
     {
         driver := IsObject(start) ? start.Driver : "W"
+        posMode := (IsObject(start) && start.HasOwnProp("Pos")) ? start.Pos : EffectivePosition(prog)
         rw := prog.RatioW
         rh := prog.RatioH
+
+        ; Centered mode: remember the center ONCE. Re-measuring it after every attempt let the
+        ; window drift when the program enforced a minimum size.
+        win0 := WinRect(hwnd)
+        cx0 := win0 ? win0.X + win0.W / 2 : 0
+        cy0 := win0 ? win0.Y + win0.H / 2 : 0
+        lim := TrackLimits(hwnd)
 
         Loop 4
         {
@@ -95,6 +164,15 @@ ApplyRatio(hwnd, prog, start := 0, allowVerify := true)
                 nw := Round(nh * rw / rh)
             }
 
+            ; respect the minimum / maximum size of the program (keeps the requested size reachable)
+            cl := ContentWidthLimits(lim, chromeW, chromeH, rw, rh)
+
+            if (nw < cl.Lo || nw > cl.Hi)
+            {
+                nw := Round(Clamp(nw, cl.Lo, cl.Hi))
+                nh := Round(nw * rh / rw)
+            }
+
             newW := nw + chromeW
             newH := nh + chromeH
 
@@ -102,10 +180,10 @@ ApplyRatio(hwnd, prog, start := 0, allowVerify := true)
             x := win.X
             y := win.Y
 
-            if (prog.Position = "CENTER")
+            if (posMode = "CENTER")
             {
-                x := Round(win.X + win.W / 2 - newW / 2)
-                y := Round(win.Y + win.H / 2 - newH / 2)
+                x := Round(cx0 - newW / 2)
+                y := Round(cy0 - newH / 2)
             }
             else if IsObject(start)
             {
@@ -130,7 +208,7 @@ ApplyRatio(hwnd, prog, start := 0, allowVerify := true)
             changed := true
             Sleep(45)
 
-            ; Did the window enforce a minimum size? Then align to the actual size.
+            ; Did the window still end up with a different size than requested?
             real := WinRect(hwnd)
 
             if real
@@ -139,6 +217,20 @@ ApplyRatio(hwnd, prog, start := 0, allowVerify := true)
                     driver := "W"
                 else if (real.H != newH)
                     driver := "H"
+
+                ; Centered mode: re-center around the remembered center using the ACTUAL size
+                if (posMode = "CENTER" && (real.W != newW || real.H != newH))
+                {
+                    rx := Max(mon.L - 10, Min(Round(cx0 - real.W / 2), mon.R - real.W + 10))
+                    ry := Max(mon.T, Min(Round(cy0 - real.H / 2), mon.B - real.H + 10))
+
+                    if (rx != real.X || ry != real.Y)
+                    {
+                        ; SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                        DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0
+                            , "Int", rx, "Int", ry, "Int", 0, "Int", 0, "UInt", 0x0015)
+                    }
+                }
             }
         }
     }
@@ -170,6 +262,11 @@ HandleMoveSizeEnd(hwnd, prog)
     s := Engine.Drag[hwnd]
     Engine.Drag.Delete(hwnd)
 
+    pos := Engine.DragPos.Has(hwnd) ? Engine.DragPos[hwnd] : EffectivePosition(prog)
+
+    if Engine.DragPos.Has(hwnd)
+        Engine.DragPos.Delete(hwnd)
+
     if (!DllCall("IsWindow", "Ptr", hwnd) || !IsObject(s))
         return
 
@@ -182,6 +279,7 @@ HandleMoveSizeEnd(hwnd, prog)
     dH := Abs(e.H - s.H)
 
     start := {
+        Pos: pos,
         Driver: (dW >= dH) ? "W" : "H",
         AnchorRight: (Abs((e.X + e.W) - (s.X + s.W)) <= 2 && Abs(e.X - s.X) > 2),
         AnchorBottom: (Abs((e.Y + e.H) - (s.Y + s.H)) <= 2 && Abs(e.Y - s.Y) > 2)
@@ -206,6 +304,7 @@ ScanWindows(force := false)
         return
 
     seen := Map()
+    known := Map()
 
     for hwnd in WinGetList()
     {
@@ -213,9 +312,6 @@ ScanWindows(force := false)
             continue
 
         seen[hwnd] := true
-
-        if Engine.Checked.Has(hwnd)
-            continue
 
         try
             name := WinGetProcessName("ahk_id " hwnd)
@@ -226,6 +322,10 @@ ScanWindows(force := false)
             continue
 
         prog := Programs[name]
+        known[hwnd] := prog           ; watched for layout / size changes (see ReapplyTick)
+
+        if Engine.Checked.Has(hwnd)
+            continue
 
         if !prog.Enabled
         {
@@ -241,6 +341,8 @@ ScanWindows(force := false)
 
         Engine.Checked[hwnd] := true
     }
+
+    Engine.Known := known
 
     ; Remove entries of closed windows
     dead := []
@@ -340,6 +442,9 @@ LiveDragStart(hwnd, prog, s)
     availW := (mon.R - mon.L) - chromeW
     availH := (mon.B - mon.T) - chromeH
 
+    ; Never request a size the program would refuse (it would push the window sideways)
+    limits := ContentWidthLimits(TrackLimits(hwnd), chromeW, chromeH, prog.RatioW, prog.RatioH)
+
     own := {Hwnd: hwnd, Ack: false}
     Engine.Own := own
 
@@ -360,7 +465,8 @@ LiveDragStart(hwnd, prog, s)
 
     rw := prog.RatioW
     rh := prog.RatioH
-    center := (prog.Position = "CENTER")
+    posMode := Engine.DragPos.Has(hwnd) ? Engine.DragPos[hwnd] : EffectivePosition(prog)
+    center := (posMode = "CENTER")
     k := center ? 2 : 1
     scx := s.X + s.W / 2
     scy := s.Y + s.H / 2
@@ -422,7 +528,7 @@ LiveDragStart(hwnd, prog, s)
             nw := nh * rw / rh
         }
 
-        nwI := Round(nw)
+        nwI := Round(Clamp(nw, limits.Lo, limits.Hi))
         newW := nwI + chromeW
         newH := Round(nwI * rh / rw) + chromeH
 
@@ -469,12 +575,78 @@ LiveDragStart(hwnd, prog, s)
 
     ; fine correction (minimum sizes, rounding, sluggish layouts)
     start := {
+        Pos: posMode,
         Driver: (vert && !horiz) ? "H" : "W",
         AnchorRight: hasLeft,
         AnchorBottom: hasTop
     }
 
     ApplyRatio(hwnd, prog, start)
+}
+
+; A window of a configured program changed its layout or size (the program did it itself,
+; e.g. VLC resizing after a dialog was dismissed). Re-check it shortly after the changes stop.
+QueueReapply(root)
+{
+    global Engine
+
+    Engine.Pending[root] := true
+    SetTimer(ReapplyTick, -350)
+}
+
+ReapplyTick()
+{
+    global Engine, Cfg, Programs
+
+    if (Cfg.Paused || Cfg.Selecting)
+    {
+        Engine.Pending.Clear()
+        return
+    }
+
+    ; busy with an adjustment or a live drag -> try again a bit later
+    if (Engine.Busy || IsObject(Engine.Own))
+    {
+        SetTimer(ReapplyTick, -350)
+        return
+    }
+
+    pending := Engine.Pending.Clone()
+    Engine.Pending.Clear()
+
+    for hwnd in pending
+    {
+        if (!DllCall("IsWindow", "Ptr", hwnd) || !Engine.Known.Has(hwnd))
+            continue
+
+        prog := Engine.Known[hwnd]
+
+        if (!prog.Enabled || !Programs.Has(prog.Name) || Programs[prog.Name] != prog)
+            continue
+
+        ; the user is dragging this window right now: the end of the drag handles it
+        if Engine.Drag.Has(hwnd)
+            continue
+
+        if !WindowEligible(hwnd, prog)
+            continue
+
+        ; Flap protection: a program that keeps undoing our change must not start an endless
+        ; tug-of-war. After 6 automatic corrections within 6 seconds we pause for this window.
+        now := A_TickCount
+        log := Engine.ReapplyLog.Has(hwnd) ? Engine.ReapplyLog[hwnd] : []
+
+        while (log.Length > 0 && now - log[1] > 6000)
+            log.RemoveAt(1)
+
+        Engine.ReapplyLog[hwnd] := log
+
+        if (log.Length >= 6)
+            continue
+
+        if ApplyRatio(hwnd, prog)
+            log.Push(now)
+    }
 }
 
 ; Configuration changed -> handle all windows again
@@ -499,11 +671,30 @@ WinEventProc(hook, event, hwnd, idObject, idChild, thread, time)
     if (idObject != 0 || idChild != 0 || !hwnd)
         return
 
-    ; New window visible -> scan with a delay (top-level windows only)
-    if (event = 0x8002)
+    ; Foreground window changed (our own windows are not reported): remember it, so that
+    ; "active window" actions still work while our settings window has the focus
+    ; Only real application windows count: the taskbar / tray popups that get the focus when the
+    ; user opens our settings must not replace the window the user actually meant.
+    if (event = 0x0003)
     {
-        if (DllCall("GetAncestor", "Ptr", hwnd, "UInt", 2, "Ptr") = hwnd)
+        if IsMainWindow(hwnd)
+            Engine.LastForeground := hwnd
+
+        return
+    }
+
+    ; Window shown (0x8002) / hidden (0x8003) / moved or resized (0x800B)
+    if (event = 0x8002 || event = 0x8003 || event = 0x800B)
+    {
+        root := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 2, "Ptr")
+
+        ; new top-level window -> scan with a delay
+        if (event = 0x8002 && root = hwnd)
             SetTimer(ScanWindows, -400)
+
+        ; a window of a configured program changed by itself -> re-check it after things settle
+        if (root && Engine.Known.Has(root))
+            QueueReapply(root)
 
         return
     }
@@ -531,6 +722,7 @@ WinEventProc(hook, event, hwnd, idObject, idChild, thread, time)
         if r
         {
             Engine.Drag[hwnd] := r
+            Engine.DragPos[hwnd] := EffectivePosition(prog)
 
             if (prog.LiveResize && prog.Enabled && !Cfg.Paused)
                 SetTimer(LiveDragStart.Bind(hwnd, prog, r), -1)
@@ -572,7 +764,12 @@ InstallHooks()
     Hooks.Move := DllCall("SetWinEventHook", "UInt", 0x000A, "UInt", 0x000B
         , "Ptr", 0, "Ptr", Hooks.Callback, "UInt", 0, "UInt", 0, "UInt", 2, "Ptr")
 
-    Hooks.Show := DllCall("SetWinEventHook", "UInt", 0x8002, "UInt", 0x8002
+    ; object events 0x8002 (show) .. 0x800B (location change); the callback filters them
+    Hooks.Show := DllCall("SetWinEventHook", "UInt", 0x8002, "UInt", 0x800B
+        , "Ptr", 0, "Ptr", Hooks.Callback, "UInt", 0, "UInt", 0, "UInt", 2, "Ptr")
+
+    ; foreground changes
+    Hooks.Fore := DllCall("SetWinEventHook", "UInt", 0x0003, "UInt", 0x0003
         , "Ptr", 0, "Ptr", Hooks.Callback, "UInt", 0, "UInt", 0, "UInt", 2, "Ptr")
 }
 
@@ -586,10 +783,14 @@ RemoveHooks()
     if Hooks.Show
         DllCall("UnhookWinEvent", "Ptr", Hooks.Show)
 
+    if Hooks.Fore
+        DllCall("UnhookWinEvent", "Ptr", Hooks.Fore)
+
     if Hooks.Callback
         CallbackFree(Hooks.Callback)
 
     Hooks.Move := 0
     Hooks.Show := 0
+    Hooks.Fore := 0
     Hooks.Callback := 0
 }
