@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; Hotkeys - configurable global shortcuts
@@ -19,15 +19,40 @@ HotkeyHandler(id)
 {
     switch id
     {
+        case "add":
+            return HotAddProgram
+        case "remove":
+            return HotRemoveProgram
+        case "progpause":
+            return HotToggleProgram
+        case "area":
+            return HotSwitchArea
+        case "position":
+            return HotSwitchPosition
+        case "poshold":
+            return HotPosHold
         case "crop":
             return CropActiveWindow
-        case "apply":
-            return ApplyToActiveWindow
         case "pause":
             return TogglePause
     }
 
     return 0
+}
+
+; Order and label keys of the shortcuts in the Hotkeys window
+HotkeyRows()
+{
+    return [
+        ["add", "HK_Add"],
+        ["remove", "HK_Remove"],
+        ["progpause", "HK_ProgPause"],
+        ["area", "HK_Area"],
+        ["position", "HK_Position"],
+        ["poshold", "HK_PosHold"],
+        ["crop", "HK_Crop"],
+        ["pause", "HK_Pause"]
+    ]
 }
 
 ; Registers all enabled shortcuts (and removes the previous registrations)
@@ -68,6 +93,17 @@ UnregisterHotkeys()
     }
 
     HotRegistered.Clear()
+}
+
+; Key without its modifier prefix: "^!z" -> "z"
+HotkeyBaseKey(key)
+{
+    i := 1
+
+    while (i <= StrLen(key) && InStr("^!+#<>*~$", SubStr(key, i, 1)))
+        i++
+
+    return SubStr(key, i)
 }
 
 ; "^!c" -> "Ctrl + Alt + C"
@@ -236,36 +272,34 @@ OpenHotkeys(*)
     UI.DarkTitleBar(g.Hwnd, UI.Mode = "DARK")
     ApplyWindowIcon(g.Hwnd)
 
-    UI.MakeCard(g, 20, 20, 560, 262, Tx("HK_Title"), DrawHotkeyCard)
+    UI.MakeCard(g, 20, 20, 620, 486, Tx("HK_Title"), DrawHotkeyCard)
 
     rows := Map()
-    ids := ["crop", "apply", "pause"]
 
-    for i, id in ids
+    for i, item in HotkeyRows()
     {
-        y := 20 + 60 + (i - 1) * 54
+        id := item[1]
+        y := 20 + 58 + (i - 1) * 46
         hk := Cfg.Hotkeys[id]
 
         row := {Id: id}
-        row.KeyBtn := UIButton(g, 260, y, 160, 36, HotkeyText(hk.Key), HotkeyRebind.Bind(id), "ghost")
-        row.Tgl := UIToggle(g, 434, y + 6, hk.On, HotkeyToggled.Bind(id))
-        row.ResetBtn := UIButton(g, 486, y, 84, 36, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost")
+        row.KeyBtn := UIButton(g, 320, y, 160, 36, HotkeyText(hk.Key), HotkeyRebind.Bind(id), "ghost")
+        row.Tgl := UIToggle(g, 494, y + 6, hk.On, HotkeyToggled.Bind(id))
+        row.ResetBtn := UIButton(g, 546, y, 84, 36, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost")
         rows[id] := row
     }
 
     HKS := {Rows: rows}
 
-    g.Show("Center w" UI.S(600) " h" UI.S(302))
+    g.Show("Center w" UI.S(660) " h" UI.S(526))
 }
 
 DrawHotkeyCard(cv)
 {
-    labels := [Tx("HK_Crop"), Tx("HK_Apply"), Tx("HK_Pause")]
+    for i, item in HotkeyRows()
+        cv.Text(Tx(item[2]), 20, 58 + (i - 1) * 46, 285, 36, UI.TEXT, 13.5)
 
-    for i, text in labels
-        cv.Text(text, 20, 60 + (i - 1) * 54, 235, 36, UI.TEXT, 13.5)
-
-    cv.Text(Tx("HK_Hint"), 20, 224, 520, 30, UI.MUTED, 11.5, false, 0, true)
+    cv.Text(Tx("HK_Hint"), 20, 432, 580, 40, UI.MUTED, 11.5, false, 0, true)
 }
 
 ; Shows the stored shortcut of a row again
@@ -336,7 +370,7 @@ HotkeyReset(id, *)
     }
 
     Cfg.Hotkeys[id].Key := defaults[id].Key
-    Cfg.Hotkeys[id].On := true
+    Cfg.Hotkeys[id].On := defaults[id].On
     QueueSave()
     RegisterHotkeys()
     HotkeyRefreshRow(id)
