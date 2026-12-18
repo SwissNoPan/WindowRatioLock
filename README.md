@@ -36,7 +36,7 @@
 
 <p align="center">
   <img src="Media/Hotkeys.jpg" width="49%" alt="Settings">
-  <img src="Media/Manual Crop.jpg" width="49%" alt="Settings">
+  <img src="Media/Manual Crop.png" width="49%" alt="Settings">
 </p>
 
 ## Download:
