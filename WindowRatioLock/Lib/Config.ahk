@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; Config - global settings and the program list
@@ -9,6 +9,7 @@ global Cfg := {
     Paused: false,
     Theme: "SYSTEM",         ; DARK | LIGHT | SYSTEM (follows the Windows app theme)
     Selecting: false,        ; true while a selection overlay is active
+    PosOverride: false,      ; true while the "hold to invert position" hotkey is held
     Hotkeys: Map()           ; id -> {Key, On}  (see HotkeyDefaults)
 }
 
@@ -66,13 +67,19 @@ ToInt(value, def := 0)
 Clamp(value, lo, hi) => Min(hi, Max(lo, value))
 
 
-; Default shortcuts (AutoHotkey syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win)
+; Default shortcuts (AutoHotkey syntax: ^ = Ctrl, ! = Alt, + = Shift, # = Win).
+; All shortcuts are OFF by default - switch on the ones you need in the Hotkeys window.
 HotkeyDefaults()
 {
     return Map(
-        "crop", {Key: "^!c", On: true},
-        "apply", {Key: "^!l", On: true},
-        "pause", {Key: "^!p", On: true}
+        "add", {Key: "^!a", On: false},          ; add a program (click its window)
+        "remove", {Key: "^!r", On: false},       ; remove a program (click its window)
+        "progpause", {Key: "^!s", On: false},    ; pause / resume one program (click its window)
+        "area", {Key: "^!w", On: false},         ; switch Window <-> Content (click its window)
+        "position", {Key: "^!d", On: false},     ; switch Centered <-> Top left (click its window)
+        "poshold", {Key: "^!y", On: false},      ; HOLD while resizing: use the other position mode
+        "crop", {Key: "^!c", On: false},         ; set the content area of the active window
+        "pause", {Key: "^!p", On: false}         ; pause / resume everything
     )
 }
 
@@ -102,7 +109,7 @@ LoadConfig()
         name := StrUpper(SubStr(id, 1, 1)) SubStr(id, 2)
         key := IniRead(f, "Hotkeys", name "Key", hk.Key)
         hk.Key := (key = "") ? hk.Key : key
-        hk.On := (IniRead(f, "Hotkeys", name "On", 1) = 1)
+        hk.On := (IniRead(f, "Hotkeys", name "On", 0) = 1)
     }
 
     ; Older versions stored these values globally -> use them as the start value per program
