@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; Viewport - determines the "content area" of a window
@@ -75,6 +75,21 @@ class Viewport
 
         if (prog.CropMode = "MANUAL" && prog.ManualSet)
             return Viewport.FromManual(cli, prog)
+
+        return Viewport.Auto(hwnd, prog, cli)
+    }
+
+    ; Area shown when the manual crop tool opens: the saved manual crop, else the saved or
+    ; freshly detected automatic area, else the whole client area. Returns {X, Y, W, H}.
+    static InitialArea(hwnd, prog, cli)
+    {
+        if prog.ManualSet
+        {
+            v := Viewport.FromManual(cli, prog)
+
+            if (v.Source = "MANUAL")
+                return v
+        }
 
         return Viewport.Auto(hwnd, prog, cli)
     }
