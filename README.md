@@ -30,10 +30,14 @@
 ## Screenshots:
 
 <p align="center">
-  <img src="Media/WindowRatioLock Dark V.2.0.jpg" width="70%" alt="Settings">
-  
+  <img src="Media/WindowRatioLock Light V.2.0.jpg" width="49%" alt="Settings Light">
+  <img src="Media/WindowRatioLock Dark V.2.0.jpg" width="49%" alt="Settings Dark">
+</p>
+
 <p align="center">
-  <img src="Media/WindowRatioLock Light V.2.0.jpg" width="70%" alt="Settings">
+  <img src="Media/Hotkeys.jpg" width="49%" alt="Settings">
+  <img src="Media/Manual Crop.jpg" width="49%" alt="Settings">
+</p>
 
 ## Download:
 
