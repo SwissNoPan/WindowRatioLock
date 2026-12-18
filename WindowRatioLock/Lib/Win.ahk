@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; Win - window and monitor helpers (all coordinates = physical screen pixels)
