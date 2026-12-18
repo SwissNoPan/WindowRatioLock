@@ -1,15 +1,21 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 #Warn All, Off
 
 ;==============================================================================
-; WindowRatioLock V.2.0
+; WindowRatioLock V.2.1
 ; Keeps the aspect ratio of windows (or of their content area) constant.
 ;
 ; Default shortcuts (all can be switched off or rebound in the Hotkeys window):
+;   Ctrl+Alt+A   add a program          (then click its window)
+;   Ctrl+Alt+R   remove a program       (then click its window)
+;   Ctrl+Alt+S   pause/resume a program (then click its window)
+;   Ctrl+Alt+W   switch Window/Content  (then click its window)
+;   Ctrl+Alt+D   switch Centered/Top left (then click its window)
+;   Ctrl+Alt+Y   HOLD while resizing: use the other position mode
 ;   Ctrl+Alt+C   set the content area of the active window manually
-;   Ctrl+Alt+L   apply the aspect ratio to the active window now
-;   Ctrl+Alt+P   pause / resume Ratio-Lock
+;   Ctrl+Alt+P   pause / resume everything
+; All of them are OFF until switched on in the Hotkeys window.
 ;==============================================================================
 
 #Include Lib\Lang.ahk
