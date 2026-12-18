@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ;==============================================================================
 ; App - tray, pause, autostart, window picking, program management
@@ -113,8 +113,8 @@ BuildTray()
     A_TrayMenu.Delete()
     A_TrayMenu.Add(Tx("TrayOpenSettings"), OpenSettings)
     A_TrayMenu.Default := Tx("TrayOpenSettings")
-    A_TrayMenu.Add(Tx("TrayAddProgram"), (*) => PickWindow(AddProgramFromClick))
-    A_TrayMenu.Add(Tx("TrayCropActive"), (*) => PickWindow(CropForWindow))
+    A_TrayMenu.Add(Tx("TrayAddProgram"), (*) => PickWindow(AddProgramFromClick, "PickAdd"))
+    A_TrayMenu.Add(Tx("TrayCropActive"), (*) => PickWindow(CropForWindow, "PickCrop"))
     A_TrayMenu.Add(Tx("UI_Hotkeys") "…", OpenHotkeys)
     A_TrayMenu.Add()
     A_TrayMenu.Add(Cfg.Paused ? Tx("TrayResume") : Tx("TrayPause"), TogglePause)
@@ -213,7 +213,7 @@ ToggleAutostart(*)
 
 CancelPick()
 {
-    global SelectionState
+    global SelectionState, SettingsGui
 
     st := SelectionState
 
@@ -230,21 +230,49 @@ CancelPick()
 
     try
         st.Gui.Destroy()
+
+    ; bring the settings window back if it was hidden for the selection
+    if st.HidSettings
+    {
+        try
+            SettingsGui.Show()
+    }
 }
 
-PickWindow(callback)
+; Lets the user click a window and then calls callback(hwnd).
+; textKey: language key of the message that tells WHICH action is waiting for the click.
+PickWindow(callback, textKey := "SelectWindowCountdown")
 {
-    global SelectionState
+    global SelectionState, Cfg, SettingsGui
+
+    ; not while the crop tool is open
+    if Cfg.Selecting
+        return
 
     CancelPick()
     UI.Init()
+
+    ; hide the settings window while picking, so it cannot cover the window to click
+    hid := false
+
+    if IsObject(SettingsGui)
+    {
+        try
+        {
+            if DllCall("IsWindowVisible", "Ptr", SettingsGui.Hwnd)
+            {
+                SettingsGui.Hide()
+                hid := true
+            }
+        }
+    }
 
     g := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 -DPIScale", Tx("SelectWindowTitle"))
     g.BackColor := UI.Hex(UI.CARD)
     g.MarginX := UI.S(30)
     g.MarginY := UI.S(22)
     g.SetFont("s13 bold c" UI.Hex(UI.TEXT), "Segoe UI")
-    txt := g.AddText("Center w" UI.S(380), Tx("SelectWindowCountdown", 10))
+    txt := g.AddText("Center r2 w" UI.S(520), Tx(textKey, 10))
 
     g.Show("NoActivate AutoSize x-32000 y-32000")
     g.GetPos(, , &w, &h)
@@ -252,7 +280,7 @@ PickWindow(callback)
     g.Move(l + (r - l - w) // 2, t + (b - t - h) // 2)
     ApplyRounded(g.Hwnd, w, h, UI.S(16))
 
-    state := {Gui: g, Text: txt, Attempts: 0, Callback: callback, Timer: 0, Click: 0}
+    state := {Gui: g, Text: txt, Attempts: 0, Callback: callback, Timer: 0, Click: 0, Key: textKey, HidSettings: hid}
     state.Timer := PickTick.Bind(state)
     state.Click := PickClick.Bind(state)
     SelectionState := state
@@ -272,7 +300,7 @@ PickTick(state)
         return
     }
 
-    state.Text.Text := Tx("SelectWindowCountdown", 10 - state.Attempts)
+    state.Text.Text := Tx(state.Key, 10 - state.Attempts)
 }
 
 PickClick(state, *)
@@ -358,11 +386,44 @@ CropForWindow(hwnd)
         StartManualCrop(prog, hwnd)
 }
 
-CropActiveWindow(*)
+; True for windows that belong to this script (settings, hotkeys, overlays ...)
+IsOwnWindow(hwnd)
 {
+    try
+        return (WinGetPID("ahk_id " hwnd) = ProcessExist())
+    catch
+        return false
+}
+
+; The window "the user means" for actions on the active window: the active window, or - if one
+; of our own windows has the focus - the last foreign window that was active before.
+ActiveForeignWindow()
+{
+    global Engine
+
     hwnd := WinExist("A")
 
-    if !IsMainWindow(hwnd)
+    if (hwnd && IsMainWindow(hwnd) && !IsOwnWindow(hwnd))
+        return hwnd
+
+    h := Engine.LastForeground
+
+    if (h && DllCall("IsWindow", "Ptr", h) && IsMainWindow(h) && !IsOwnWindow(h))
+        return h
+
+    return 0
+}
+
+CropActiveWindow(*)
+{
+    global Cfg
+
+    if Cfg.Selecting
+        return
+
+    hwnd := ActiveForeignWindow()
+
+    if !hwnd
     {
         ShowStatus(Tx("NoWindowSelected"))
         return
@@ -371,27 +432,157 @@ CropActiveWindow(*)
     CropForWindow(hwnd)
 }
 
-ApplyToActiveWindow(*)
+; Returns the configured Program of a window (shows a message and returns 0 if it is not in the list)
+ConfiguredProgramOf(hwnd)
 {
     global Programs
 
-    hwnd := WinExist("A")
+    ; take over edits that are still pending in the settings window first, so they cannot
+    ; overwrite the change the caller is about to make
+    SettingsFlush()
 
-    if !IsMainWindow(hwnd)
-        return
+    name := ""
 
     try
         name := WinGetProcessName("ahk_id " hwnd)
-    catch
-        return
+
+    if (name = "")
+    {
+        ShowStatus(Tx("ProgramNotDetected"))
+        return 0
+    }
 
     if !Programs.Has(name)
     {
         ShowStatus(Tx("NotConfigured", DisplayProgramName(name)))
-        return
+        return 0
     }
 
-    ApplyRatio(hwnd, Programs[name])
+    return Programs[name]
+}
+
+;--- Actions that need to know WHICH program is meant -------------------------------
+; Their hotkeys work like the "+ Add" button: after the shortcut the user clicks the window
+; of the program.
+
+HotAddProgram(*)
+{
+    PickWindow(AddProgramFromClick, "PickAdd")
+}
+
+HotRemoveProgram(*)
+{
+    PickWindow(RemoveProgramFromWindow, "PickRemove")
+}
+
+HotToggleProgram(*)
+{
+    PickWindow(ToggleProgramFromWindow, "PickProgPause")
+}
+
+HotSwitchArea(*)
+{
+    PickWindow(SwitchAreaFromWindow, "PickArea")
+}
+
+HotSwitchPosition(*)
+{
+    PickWindow(SwitchPositionFromWindow, "PickPosition")
+}
+
+; HOLD hotkey: while the key is held, the position mode is inverted (Centered <-> Top left)
+; for window resizing. Releasing the key returns to the selected mode.
+HotPosHold(*)
+{
+    global Cfg
+
+    if Cfg.PosOverride
+        return                           ; key auto-repeat
+
+    if (HotkeyBaseKey(Cfg.Hotkeys["poshold"].Key) = "")
+        return
+
+    Cfg.PosOverride := true
+    SetTimer(PosHoldPoll, 20)
+    ShowStatus(Tx("PosHoldActive"))
+}
+
+PosHoldPoll()
+{
+    global Cfg
+
+    key := HotkeyBaseKey(Cfg.Hotkeys["poshold"].Key)
+
+    if (key = "" || !GetKeyState(key, "P"))
+    {
+        Cfg.PosOverride := false
+        SetTimer(PosHoldPoll, 0)
+    }
+}
+
+RemoveProgramFromWindow(hwnd)
+{
+    global Programs
+
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    name := prog.Name
+    Programs.Delete(name)
+    QueueSave()
+    RescanAll()
+
+    ShowStatus(Tx("ProgramRemoved", DisplayProgramName(name)))
+    SettingsReloadList()
+}
+
+; Pause / resume a single program (the "Active" switch of that program)
+ToggleProgramFromWindow(hwnd)
+{
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    prog.Enabled := !prog.Enabled
+    QueueSave()
+    RescanAll()
+
+    ShowStatus(Tx(prog.Enabled ? "ProgramResumed" : "ProgramPaused", DisplayProgramName(prog.Name)))
+    SettingsReloadList()
+}
+
+; Switch a program between "Centered" and "Top left" position mode
+SwitchPositionFromWindow(hwnd)
+{
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    prog.Position := (prog.Position = "CENTER") ? "TOPLEFT" : "CENTER"
+    QueueSave()
+
+    ShowStatus(Tx(prog.Position = "CENTER" ? "PosNowCenter" : "PosNowTopLeft", DisplayProgramName(prog.Name)))
+    SettingsReloadList()
+}
+
+; Switch a program between "Window" and "Content" mode
+SwitchAreaFromWindow(hwnd)
+{
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    prog.Area := (prog.Area = "CLIENT") ? "WINDOW" : "CLIENT"
+    QueueSave()
+    RescanAll()
+
+    ShowStatus(Tx(prog.Area = "CLIENT" ? "AreaNowContent" : "AreaNowWindow", DisplayProgramName(prog.Name)))
+    SettingsReloadList()
 }
 
 
