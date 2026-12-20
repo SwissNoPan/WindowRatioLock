@@ -1,8 +1,7 @@
 # WindowRatioLock V.2.1
 
 Keeps the aspect ratio of windows – or of just their **content area** (e.g. the video image in VLC) – constant.
-Written in AutoHotkey v2 (needs AutoHotkey v2.0+ from autohotkey.com, Windows 10/11). 22 languages.
-A German version of this file is in `README_de.md`.
+Written in AutoHotkey v2 for Windows 10/11). 22 languages..
 
 ## Start
 After launching, WindowRatioLock will appear in the Windows system tray.
