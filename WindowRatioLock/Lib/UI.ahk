@@ -190,6 +190,23 @@ class UI
         UI.SetImage(pic, cv)
         return pic
     }
+
+    ; Draws a card again (same size / title) with a drawing function that may have changed,
+    ; e.g. grayed texts of a switched-off area
+    static RedrawCard(pic, w, h, title, drawFn := 0)
+    {
+        cv := Canvas(w, h, UI.BG)
+        cv.RRect(0, 0, w, h, 14, UI.CARD)
+        cv.RRectStroke(0.5, 0.5, w - 1, h - 1, 14, UI.BORDER, 1)
+
+        if (title != "")
+            cv.Text(title, 20, 12, w - 40, 24, UI.TEXT, 15, true)
+
+        if drawFn
+            drawFn(cv)
+
+        UI.SetImage(pic, cv)
+    }
 }
 
 
