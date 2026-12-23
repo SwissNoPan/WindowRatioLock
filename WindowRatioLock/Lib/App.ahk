@@ -118,6 +118,11 @@ BuildTray()
     A_TrayMenu.Add(Tx("UI_Hotkeys") "…", OpenHotkeys)
     A_TrayMenu.Add()
     A_TrayMenu.Add(Cfg.Paused ? Tx("TrayResume") : Tx("TrayPause"), TogglePause)
+    A_TrayMenu.Add(Tx("UI_AltFunctions"), ToggleAltFunctions)
+
+    if IsAltOn()
+        A_TrayMenu.Check(Tx("UI_AltFunctions"))
+
     A_TrayMenu.Add(IsAutostartOn() ? Tx("TrayDisableStartup") : Tx("TrayEnableStartup"), ToggleAutostart)
     A_TrayMenu.Add()
     A_TrayMenu.Add(Tx("TrayExit"), (*) => ExitApp())
@@ -160,10 +165,75 @@ IsAutostartOn()
     return AutostartState
 }
 
-EnableStartup()
+; What the autostart task starts: the compiled program directly (if the file is missing, Windows
+; just does not start it - no error message). Not compiled: the script is started by a small
+; "if exist" check, so a deleted / moved script does not cause an AutoHotkey error message at logon.
+AutostartCommand()
 {
-    global AutostartState
+    if A_IsCompiled
+        return {Cmd: A_ScriptFullPath, Args: ""}
 
+    return {Cmd: A_ComSpec, Args: '/c if exist "' A_ScriptFullPath '" start "" "' A_AhkPath '" "' A_ScriptFullPath '"'}
+}
+
+; Identifies the file the task points to (changes when the program is moved)
+AutostartTargetId()
+{
+    return A_IsCompiled ? A_ScriptFullPath : A_AhkPath "|" A_ScriptFullPath
+}
+
+XmlEscape(text)
+{
+    text := StrReplace(text, "&", "&amp;")
+    text := StrReplace(text, "<", "&lt;")
+    text := StrReplace(text, ">", "&gt;")
+
+    return StrReplace(text, '"', "&quot;")
+}
+
+; Creates (or replaces) the scheduled task: at logon of this user, with the highest privileges, also on
+; battery, short delay so the desktop is ready. Returns true if it worked.
+CreateAutostartTask()
+{
+    c := AutostartCommand()
+    user := EnvGet("USERDOMAIN") "\" A_UserName
+
+    xml := '<?xml version="1.0" encoding="UTF-16"?>`n'
+        . '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">`n'
+        . '  <RegistrationInfo><Description>WindowRatioLock</Description></RegistrationInfo>`n'
+        . '  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>' XmlEscape(user) '</UserId><Delay>PT3S</Delay></LogonTrigger></Triggers>`n'
+        . '  <Principals><Principal id="Author"><UserId>' XmlEscape(user) '</UserId><LogonType>InteractiveToken</LogonType>'
+        . '<RunLevel>HighestAvailable</RunLevel></Principal></Principals>`n'
+        . '  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>'
+        . '<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>'
+        . '<AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>true</StartWhenAvailable>'
+        . '<AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden>'
+        . '<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>`n'
+        . '  <Actions Context="Author"><Exec><Command>' XmlEscape(c.Cmd) '</Command>'
+        . (c.Args != "" ? '<Arguments>' XmlEscape(c.Args) '</Arguments>' : '') . '</Exec></Actions>`n'
+        . '</Task>`n'
+
+    tmp := A_Temp "\WindowRatioLock_task.xml"
+
+    try
+    {
+        try
+            FileDelete(tmp)
+
+        f := FileOpen(tmp, "w", "UTF-16")
+        f.Write(xml)
+        f.Close()
+
+        rc := RunWait(A_ComSpec ' /c schtasks /Create /TN "WindowRatioLock" /XML "' tmp '" /F', , "Hide")
+
+        try
+            FileDelete(tmp)
+
+        if (rc = 0)
+            return true
+    }
+
+    ; fallback: the simple form of the task
     if A_IsCompiled
         tr := '\"' A_ScriptFullPath '\"'
     else
@@ -171,13 +241,22 @@ EnableStartup()
 
     cmd := 'schtasks /Create /TN "WindowRatioLock" /TR "' tr '" /SC ONLOGON /RL HIGHEST /F'
 
-    if (RunWait(A_ComSpec " /c " cmd, , "Hide") != 0)
+    return (RunWait(A_ComSpec " /c " cmd, , "Hide") = 0)
+}
+
+EnableStartup()
+{
+    global AutostartState, Cfg
+
+    if !CreateAutostartTask()
     {
         ShowStatus(Tx("AutostartFailed"))
         return false
     }
 
     AutostartState := true
+    Cfg.AutostartTarget := AutostartTargetId()
+    QueueSave()
     BuildTray()
     ShowStatus(Tx("AutostartEnabled"))
     return true
@@ -185,14 +264,43 @@ EnableStartup()
 
 DisableStartup()
 {
-    global AutostartState
+    global AutostartState, Cfg
 
     RunWait(A_ComSpec ' /c schtasks /Delete /TN "WindowRatioLock" /F', , "Hide")
 
     AutostartState := false
+    Cfg.AutostartTarget := ""
+    QueueSave()
     BuildTray()
     ShowStatus(Tx("AutostartDisabled"))
     return true
+}
+
+; Called shortly after the start: if autostart is on but the task points to another file (the program was
+; moved and started from its new place, or the task was made by an older version), the task is renewed
+; silently - the next start of Windows then works again.
+AutostartSelfHeal()
+{
+    global Cfg
+
+    if !IsAutostartOn()
+        return
+
+    id := AutostartTargetId()
+
+    if (Cfg.AutostartTarget = id)
+        return
+
+    old := Cfg.AutostartTarget
+
+    if CreateAutostartTask()
+    {
+        Cfg.AutostartTarget := id
+        QueueSave()
+
+        if (old != "")
+            ShowStatus(Tx("ST_AutostartUpdated"))
+    }
 }
 
 ToggleAutostart(*)
@@ -586,6 +694,426 @@ SwitchAreaFromWindow(hwnd)
 }
 
 
+;--- Preferred size and position ---------------------------------------------------------------
+
+HotPrefSet(*)
+{
+    PickWindow(PrefSetFromWindow, "PickPrefSet")
+}
+
+PrefSetFromWindow(hwnd)
+{
+    prog := ConfiguredProgramOf(hwnd)
+
+    if prog
+        PrefSave(prog, hwnd)
+}
+
+HotPrefRestore(*)
+{
+    PickWindow(PrefRestoreFromWindow, "PickPrefRestore")
+}
+
+PrefRestoreFromWindow(hwnd)
+{
+    prog := ConfiguredProgramOf(hwnd)
+
+    if prog
+        PrefRestore(prog, hwnd)
+}
+
+; Remembers the current size and position of the window as the preferred ones
+PrefSave(prog, hwnd)
+{
+    name := DisplayProgramName(prog.Name)
+
+    if !SavePreferred(hwnd, prog)
+    {
+        ShowStatus(Tx("ST_PrefNoWindow", name))
+        return false
+    }
+
+    ShowStatus(Tx("ST_PrefSet", name, prog.PrefW, prog.PrefH, prog.PrefX, prog.PrefY))
+    SUI_UpdatePref()
+
+    return true
+}
+
+; Puts the window at its preferred size and position (the aspect ratio still has priority)
+PrefRestore(prog, hwnd)
+{
+    name := DisplayProgramName(prog.Name)
+
+    if !prog.PrefOn
+    {
+        ShowStatus(Tx("ST_NoPref", name))
+        return false
+    }
+
+    if !ApplyPreferred(hwnd, prog)
+    {
+        ShowStatus(Tx("ST_PrefNoWindow", name))
+        return false
+    }
+
+    ShowStatus(Tx("ST_PrefRestored", name))
+
+    return true
+}
+
+PrefDelete(prog)
+{
+    DeletePreferred(prog)
+    ShowStatus(Tx("ST_PrefDeleted", DisplayProgramName(prog.Name)))
+    SUI_UpdatePref()
+}
+
+
+;--- Export / import of all settings --------------------------------------------------------------
+
+ExportSettings(*)
+{
+    global Cfg
+
+    FlushConfig()
+
+    dest := FileSelect("S16", A_Desktop "\WindowRatioLock-Settings.ini", Tx("UI_Export"), "INI (*.ini)")
+
+    if (dest = "")
+        return
+
+    if !RegExMatch(dest, "i)\.ini$")
+        dest .= ".ini"
+
+    try
+    {
+        FileCopy(Cfg.File, dest, 1)
+        ShowStatus(Tx("ST_Exported"))
+    }
+    catch
+        ShowStatus(Tx("ST_FileFailed"))
+}
+
+; Replaces all settings with the ones of a file and restarts the program
+ImportSettings(*)
+{
+    global Cfg
+
+    src := FileSelect(3, A_Desktop, Tx("UI_Import"), "INI (*.ini)")
+
+    if (src = "")
+        return
+
+    text := ""
+
+    try
+        text := FileRead(src)
+
+    if !InStr(text, "[General]")
+    {
+        ShowStatus(Tx("ST_ImportInvalid"))
+        return
+    }
+
+    if (MsgBox(Tx("Q_Import"), "WindowRatioLock", "YesNo Icon?") != "Yes")
+        return
+
+    ; the running program must not write its old values back while it restarts
+    Cfg.NoSave := true
+    SetTimer(SaveConfig, 0)
+
+    try
+    {
+        FileCopy(src, Cfg.File, 1)
+    }
+    catch
+    {
+        Cfg.NoSave := false
+        ShowStatus(Tx("ST_FileFailed"))
+        return
+    }
+
+    Reload()
+}
+
+
+;--- Favorite aspect ratios / always on top (shortcuts) ---------------------------------------
+
+; The favorite ratios of a program as a list of {W, H}
+FavList(prog)
+{
+    list := []
+
+    for item in StrSplit(prog.Favs, "|")
+    {
+        p := StrSplit(item, ":")
+
+        if (p.Length = 2 && ToInt(p[1]) > 0 && ToInt(p[2]) > 0)
+            list.Push({W: ToInt(p[1]), H: ToInt(p[2])})
+    }
+
+    return list
+}
+
+; A profile of a monitor without any content
+NewProfile()
+{
+    return {RW: 0, RH: 0, Has: false, X: 0, Y: 0, W: 0, H: 0}
+}
+
+; Shortcut: the active program gets the next favorite aspect ratio
+HotRatioCycle(*)
+{
+    hwnd := ActiveForeignWindow()
+
+    if !hwnd
+    {
+        ShowStatus(Tx("NoWindowSelected"))
+        return
+    }
+
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    name := DisplayProgramName(prog.Name)
+    favs := FavList(prog)
+
+    if (favs.Length = 0)
+    {
+        ShowStatus(Tx("ST_NoFavs", name))
+        return
+    }
+
+    er := EffRatio(hwnd, prog)
+    idx := 0
+
+    for i, f in favs
+    {
+        if (f.W = er.W && f.H = er.H)
+            idx := i
+    }
+
+    nxt := favs[Mod(idx, favs.Length) + 1]
+
+    ; with monitor profiles the ratio of the profile of this monitor is switched
+    if prog.MonOn
+    {
+        key := MonitorKeyOf(hwnd)
+
+        if !prog.Profiles.Has(key)
+            prog.Profiles[key] := NewProfile()
+
+        prog.Profiles[key].RW := nxt.W
+        prog.Profiles[key].RH := nxt.H
+    }
+    else
+    {
+        prog.RatioW := nxt.W
+        prog.RatioH := nxt.H
+    }
+
+    QueueSave()
+    RescanAll()
+    ShowStatus(Tx("ST_RatioSet", name, nxt.W, nxt.H))
+    SettingsReloadList()
+}
+
+; Shortcut: click a window -> its program is kept in front of all other windows (or not any more)
+HotTopmost(*)
+{
+    PickWindow(TopmostFromWindow, "PickTopmost")
+}
+
+TopmostFromWindow(hwnd)
+{
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    prog.AlwaysOnTop := !prog.AlwaysOnTop
+    ApplyTopmostAll(prog, prog.AlwaysOnTop)
+    QueueSave()
+
+    ShowStatus(Tx(prog.AlwaysOnTop ? "ST_TopmostOn" : "ST_TopmostOff", DisplayProgramName(prog.Name)))
+    AdvRefresh()
+}
+
+
+;--- Capture the mouse in a program ------------------------------------------------------------
+; Hotkey: the mouse is confined to the window of the active program (area "Window": the whole window;
+; area "Content": only the content area). The same hotkey releases it. It is released automatically
+; when the window closes / is minimized or another program becomes the active one.
+
+global MouseCap := {Hwnd: 0, Prog: 0, Rect: ""}
+
+HotMouseCapture(*)
+{
+    global MouseCap
+
+    if MouseCap.Hwnd
+    {
+        MouseRelease(true)
+        return
+    }
+
+    hwnd := ActiveForeignWindow()
+
+    if !hwnd
+    {
+        ShowStatus(Tx("NoWindowSelected"))
+        return
+    }
+
+    prog := ConfiguredProgramOf(hwnd)
+
+    if !prog
+        return
+
+    MouseCap.Hwnd := hwnd
+    MouseCap.Prog := prog
+    MouseCap.Rect := ""
+
+    if !MouseCapApply()
+    {
+        MouseRelease(false)
+        return
+    }
+
+    SetTimer(MouseCapTick, 250)
+    ShowStatus(Tx(prog.Area = "CLIENT" ? "ST_MouseCapContent" : "ST_MouseCapWindow", DisplayProgramName(prog.Name)))
+}
+
+; Confines the mouse to the area of the program (again, as the window may have moved / changed)
+MouseCapApply()
+{
+    global MouseCap
+
+    vp := Viewport.Get(MouseCap.Hwnd, MouseCap.Prog)
+
+    if (!vp || vp.W < 10 || vp.H < 10)
+        return false
+
+    x1 := vp.X
+    y1 := vp.Y
+    x2 := vp.X + vp.W
+    y2 := vp.Y + vp.H
+
+    ; Area "Window": keep the mouse a few pixels inside the frame, so the sizing border cannot be
+    ; grabbed (resizing the window by accident, or Windows ending the capture during a sizing loop)
+    if (MouseCap.Prog.Area != "CLIENT")
+    {
+        inset := MouseCapInset(MouseCap.Hwnd)
+
+        if (x2 - x1 > 2 * inset + 40 && y2 - y1 > 2 * inset + 40)
+        {
+            x1 += inset
+            y1 += inset
+            x2 -= inset
+            y2 -= inset
+        }
+    }
+
+    rc := Buffer(16, 0)
+    NumPut("Int", x1, "Int", y1, "Int", x2, "Int", y2, rc)
+
+    ; always set again: Windows clears the clip area itself in some situations (sizing / move loops)
+    MouseCap.Rect := x1 "," y1 "," x2 "," y2
+
+    return DllCall("ClipCursor", "Ptr", rc) ? true : false
+}
+
+; Width of the sizing border inside the visible frame (0 for windows that cannot be resized / are maximized)
+MouseCapInset(hwnd)
+{
+    try
+    {
+        style := WinGetStyle("ahk_id " hwnd)
+        mm := WinGetMinMax("ahk_id " hwnd)
+    }
+    catch
+        return 0
+
+    if (mm != 0 || !(style & 0x40000))
+        return 0
+
+    dpi := DllCall("GetDpiForWindow", "Ptr", hwnd, "UInt")
+
+    if !dpi
+        dpi := A_ScreenDPI
+
+    return Round(8 * dpi / 96)
+}
+
+MouseCapTick()
+{
+    global MouseCap, Cfg
+
+    hwnd := MouseCap.Hwnd
+
+    if !hwnd
+    {
+        SetTimer(MouseCapTick, 0)
+        return
+    }
+
+    ; the manual crop tool uses the mouse area itself
+    if Cfg.Selecting
+        return
+
+    mm := 0
+
+    try
+        mm := WinGetMinMax("ahk_id " hwnd)
+    catch
+    {
+        MouseRelease(true)
+        return
+    }
+
+    if (!DllCall("IsWindow", "Ptr", hwnd) || mm = -1)
+    {
+        MouseRelease(true)
+        return
+    }
+
+    ; another program became the active one (our own windows do not count)
+    fg := WinExist("A")
+
+    if (fg && !IsOwnWindow(fg))
+    {
+        try
+        {
+            if (WinGetPID("ahk_id " fg) != WinGetPID("ahk_id " hwnd))
+            {
+                MouseRelease(true)
+                return
+            }
+        }
+    }
+
+    if !MouseCapApply()
+        MouseRelease(true)
+}
+
+MouseRelease(show := true)
+{
+    global MouseCap
+
+    SetTimer(MouseCapTick, 0)
+    DllCall("ClipCursor", "Ptr", 0)
+
+    MouseCap.Hwnd := 0
+    MouseCap.Prog := 0
+    MouseCap.Rect := ""
+
+    if show
+        ShowStatus(Tx("ST_MouseReleased"))
+}
+
+
 ;--- Exit ---------------------------------------------------------------------------------
 
 Cleanup(*)
@@ -607,7 +1135,9 @@ Cleanup(*)
             ToastGui.Destroy()
     }
 
+    AltTransRestoreAll()
     CloseHotkeys()
+    CloseAdvanced()
     CloseSettings()
     FreeWindowIcons()
     UI.Shutdown()
