@@ -7,11 +7,28 @@
 global Cfg := {
     File: A_ScriptDir "\Settings.ini",
     Paused: false,
+    AltFunctions: false,     ; master switch of all Alt functions (move / wheel resize / snap), off by default
+    AltWheelStep: 5,         ; size change in % per notch of the mouse wheel (Alt + wheel)
+    AltDragRaise: true,      ; Alt + drag brings the window to the front (false: moves it without raising it)
+    AltTransStep: 5,         ; transparency change in % per notch (Ctrl + Alt + wheel)
+    AutostartTarget: "",     ; file the autostart task points to (to notice that the program was moved)
+    NoSave: false,           ; set while settings are imported: the old values must not be written back
+    AltWheelAnchor: "CENTER", ; "CENTER" or "TOPLEFT": which point stays fixed when resizing with the wheel
+    AltWheelGlobalPos: true,  ; true: this global position also applies to programs with their own position
+                              ; setting; false: such programs use their own
+    AltSnapKeepRatio: true,   ; true: programs with an aspect ratio keep it when snapped to the screen edges;
+                              ; false: they fill the area exactly until they are moved / resized again
+    AltExclude: Map(),       ; process names for which the Alt functions (move / resize / snap) are off
     Theme: "SYSTEM",         ; DARK | LIGHT | SYSTEM (follows the Windows app theme)
     Selecting: false,        ; true while a selection overlay is active
     PosOverride: false,      ; true while the "hold to invert position" hotkey is held
     Hotkeys: Map()           ; id -> {Key, On}  (see HotkeyDefaults)
 }
+
+Cfg.AltExclude.CaseSense := "Off"
+
+; Aspect ratios that can be chosen as favorites / for monitor profiles
+global RatioPresets := ["16:9", "16:10", "4:3", "3:2", "21:9", "32:9", "1:1", "5:4", "9:16", "3:4"]
 
 global Programs := Map()
 Programs.CaseSense := "Off"
@@ -52,6 +69,21 @@ class Program
         this.ApplyOnStart := true       ; adjust when the window appears / on startup
         this.LiveResize := true         ; keep the ratio while dragging
         this.Tolerance := 2             ; allowed deviation in 0.01 steps (1-10)
+        this.AutoCorrect := true        ; re-apply the ratio when the program changes its own size / layout
+
+        ; Preferred size and position (outer window rectangle): restored by a shortcut and applied
+        ; when the program opens a window. The aspect ratio always has priority over it.
+        this.PrefOn := false
+
+        ; Advanced settings (hidden in the "Advanced" window)
+        this.AlwaysOnTop := false       ; keep the program's windows in front of all others
+        this.Favs := ""                 ; favorite ratios for the shortcut that switches between them: "16:9|21:9"
+        this.MonOn := false             ; own ratio / window size per monitor (profiles)
+        this.Profiles := Map()          ; monitor name -> {RW, RH (0 = like the program), Has, X, Y, W, H}
+        this.PrefX := 0
+        this.PrefY := 0
+        this.PrefW := 0
+        this.PrefH := 0
     }
 }
 
@@ -79,7 +111,29 @@ HotkeyDefaults()
         "position", {Key: "^!d", On: false},     ; switch Centered <-> Top left (click its window)
         "poshold", {Key: "^!y", On: false},      ; HOLD while resizing: use the other position mode
         "crop", {Key: "^!c", On: false},         ; set the content area of the active window
-        "pause", {Key: "^!p", On: false}         ; pause / resume everything
+        "pause", {Key: "^!p", On: false},        ; pause / resume everything
+        "prefset", {Key: "^!m", On: false},      ; remember the current size and position as the preferred one (click its window)
+        "prefrestore", {Key: "^!u", On: false},  ; bring a window to its preferred size and position (click its window)
+        "ratiocycle", {Key: "^!f", On: false},   ; switch the active program to the next favorite aspect ratio
+        "topmost", {Key: "^!t", On: false},      ; keep a program always in front on/off (click its window)
+        "altmax", {Key: "^!Up", On: false},      ; maximize / restore the active window (any window)
+        "mousecap", {Key: "^!l", On: false},     ; capture the mouse in the active program (window or content) / release it
+        "altexclude", {Key: "^!e", On: false},   ; exclude / include a program for the Alt functions (click its window)
+        ; The Alt functions below are on by default, but only work while the master switch
+        ; "Alt functions" (Cfg.AltFunctions, off by default) is on.
+        "altdrag", {Key: "!LButton", On: true},  ; hold + drag anywhere in a window: move it
+        "altwheel", {Key: "!WheelUp", On: true}, ; hold + mouse wheel: resize the window under the mouse
+        "alttrans", {Key: "^!WheelUp", On: true}, ; Ctrl + Alt + mouse wheel: change the transparency of the window under the mouse
+        "snapup", {Key: "!Up", On: true},        ; snap the active window: upper half
+        "snapdown", {Key: "!Down", On: true},    ; lower half
+        "snapleft", {Key: "!Left", On: true},    ; left half
+        "snapright", {Key: "!Right", On: true},  ; right half
+        ; Corners (quarters): two arrow keys together. They have no key of their own (it follows the
+        ; arrows above), only an on/off switch.
+        "snaptl", {Key: "", On: true},           ; upper left  (up + left)
+        "snaptr", {Key: "", On: true},           ; upper right (up + right)
+        "snapbl", {Key: "", On: true},           ; lower left  (down + left)
+        "snapbr", {Key: "", On: true}            ; lower right (down + right)
     )
 }
 
@@ -109,7 +163,44 @@ LoadConfig()
         name := StrUpper(SubStr(id, 1, 1)) SubStr(id, 2)
         key := IniRead(f, "Hotkeys", name "Key", hk.Key)
         hk.Key := (key = "") ? hk.Key : key
-        hk.On := (IniRead(f, "Hotkeys", name "On", 0) = 1)
+        hk.On := (IniRead(f, "Hotkeys", name "On", hk.On ? 1 : 0) = 1)
+    }
+
+    ; V.2.2: all Alt functions share one master switch. Older files had only "Alt + drag" (as a
+    ; general setting or as the hotkey "altdrag"): that becomes the master switch, and every Alt
+    ; function is switched on.
+    altMaster := IniRead(f, "General", "AltFunctions", "")
+
+    if (altMaster = "")
+    {
+        Cfg.AltFunctions := (IniRead(f, "Hotkeys", "AltdragOn", 0) = 1 || IniRead(f, "General", "AltDrag", 0) = 1)
+
+        for altId in ["altdrag", "altwheel", "snapup", "snapdown", "snapleft", "snapright", "snaptl", "snaptr", "snapbl", "snapbr"]
+            Cfg.Hotkeys[altId].On := true
+    }
+    else
+        Cfg.AltFunctions := (altMaster = 1)
+
+    Cfg.AltDragRaise := (IniRead(f, "General", "AltDragRaise", 1) = 1)
+    Cfg.AltTransStep := Clamp(ToInt(IniRead(f, "General", "AltTransStep", 5), 5), 1, 20)
+    Cfg.AutostartTarget := IniRead(f, "General", "AutostartTarget", "")
+    Cfg.AltWheelGlobalPos := (IniRead(f, "General", "AltWheelGlobalPos", 1) = 1)
+    Cfg.AltSnapKeepRatio := (IniRead(f, "General", "AltSnapKeepRatio", 1) = 1)
+
+    altAnchor := StrUpper(IniRead(f, "General", "AltWheelAnchor", "CENTER"))
+    Cfg.AltWheelAnchor := (altAnchor = "TOPLEFT") ? "TOPLEFT" : "CENTER"
+
+    Cfg.AltWheelStep := Clamp(ToInt(IniRead(f, "General", "AltWheelStep", 5), 5), 2, 20)
+
+    ; programs excluded from the Alt functions
+    Cfg.AltExclude.Clear()
+
+    Loop ToInt(IniRead(f, "AltExclude", "Count", 0))
+    {
+        exName := IniRead(f, "AltExclude", "Item" A_Index, "")
+
+        if (exName != "")
+            Cfg.AltExclude[exName] := IniRead(f, "AltExclude", "Path" A_Index, "")
     }
 
     ; Older versions stored these values globally -> use them as the start value per program
@@ -156,6 +247,25 @@ LoadConfig()
         p.ApplyOnStart := (IniRead(f, sec, "ApplyOnStart", legacyStart) = 1)
         p.LiveResize := (IniRead(f, sec, "LiveResize", 1) = 1)
         p.Tolerance := Clamp(ToInt(IniRead(f, sec, "Tolerance", legacyTol), legacyTol), 1, 10)
+        p.AutoCorrect := (IniRead(f, sec, "AutoCorrect", 1) = 1)
+        p.PrefW := ToInt(IniRead(f, sec, "PrefW", 0), 0)
+        p.PrefH := ToInt(IniRead(f, sec, "PrefH", 0), 0)
+        p.PrefX := ToInt(IniRead(f, sec, "PrefX", 0), 0)
+        p.PrefY := ToInt(IniRead(f, sec, "PrefY", 0), 0)
+        p.PrefOn := (IniRead(f, sec, "PrefOn", 0) = 1 && p.PrefW >= 100 && p.PrefH >= 60)
+
+        p.AlwaysOnTop := (IniRead(f, sec, "AlwaysOnTop", 0) = 1)
+        p.Favs := IniRead(f, sec, "Favs", "")
+        p.MonOn := (IniRead(f, sec, "MonOn", 0) = 1)
+
+        Loop ToInt(IniRead(f, sec, "MonCount", 0))
+        {
+            parts := StrSplit(IniRead(f, sec, "Mon" A_Index, ""), "|")
+
+            if (parts.Length >= 8 && parts[1] != "")
+                p.Profiles[parts[1]] := {RW: ToInt(parts[2]), RH: ToInt(parts[3]), Has: (parts[4] = "1")
+                    , X: ToInt(parts[5]), Y: ToInt(parts[6]), W: ToInt(parts[7]), H: ToInt(parts[8])}
+        }
 
         Programs[name] := p
     }
@@ -167,6 +277,10 @@ SaveConfig()
 
     SetTimer(SaveConfig, 0)
 
+    ; settings are being imported: the file must not be overwritten with the old values
+    if Cfg.NoSave
+        return
+
     f := Cfg.File
     oldCount := ToInt(IniRead(f, "Programs", "Count", 0))
 
@@ -177,6 +291,28 @@ SaveConfig()
     }
 
     IniWrite(Cfg.Paused ? 1 : 0, f, "General", "Paused")
+    IniWrite(Cfg.AltFunctions ? 1 : 0, f, "General", "AltFunctions")
+    IniWrite(Cfg.AltWheelStep, f, "General", "AltWheelStep")
+    IniWrite(Cfg.AltDragRaise ? 1 : 0, f, "General", "AltDragRaise")
+    IniWrite(Cfg.AltTransStep, f, "General", "AltTransStep")
+    IniWrite(Cfg.AutostartTarget, f, "General", "AutostartTarget")
+    IniWrite(Cfg.AltWheelAnchor, f, "General", "AltWheelAnchor")
+    IniWrite(Cfg.AltWheelGlobalPos ? 1 : 0, f, "General", "AltWheelGlobalPos")
+    IniWrite(Cfg.AltSnapKeepRatio ? 1 : 0, f, "General", "AltSnapKeepRatio")
+
+    try
+        IniDelete(f, "AltExclude")
+
+    exCount := 0
+
+    for exName, exPath in Cfg.AltExclude
+    {
+        exCount++
+        IniWrite(exName, f, "AltExclude", "Item" exCount)
+        IniWrite(Type(exPath) = "String" ? exPath : "", f, "AltExclude", "Path" exCount)
+    }
+
+    IniWrite(exCount, f, "AltExclude", "Count")
     IniWrite(Cfg.Theme, f, "General", "Theme")
     IniWrite(Lang.Code, f, "General", "Language")
 
@@ -221,6 +357,25 @@ SaveConfig()
         IniWrite(p.ApplyOnStart ? 1 : 0, f, sec, "ApplyOnStart")
         IniWrite(p.LiveResize ? 1 : 0, f, sec, "LiveResize")
         IniWrite(p.Tolerance, f, sec, "Tolerance")
+        IniWrite(p.AutoCorrect ? 1 : 0, f, sec, "AutoCorrect")
+        IniWrite(p.PrefOn ? 1 : 0, f, sec, "PrefOn")
+        IniWrite(p.PrefX, f, sec, "PrefX")
+        IniWrite(p.PrefY, f, sec, "PrefY")
+        IniWrite(p.PrefW, f, sec, "PrefW")
+        IniWrite(p.PrefH, f, sec, "PrefH")
+        IniWrite(p.AlwaysOnTop ? 1 : 0, f, sec, "AlwaysOnTop")
+        IniWrite(p.Favs, f, sec, "Favs")
+        IniWrite(p.MonOn ? 1 : 0, f, sec, "MonOn")
+
+        monCount := 0
+
+        for monKey, pr in p.Profiles
+        {
+            monCount++
+            IniWrite(monKey "|" pr.RW "|" pr.RH "|" (pr.Has ? 1 : 0) "|" pr.X "|" pr.Y "|" pr.W "|" pr.H, f, sec, "Mon" monCount)
+        }
+
+        IniWrite(monCount, f, sec, "MonCount")
 
         index++
     }
