@@ -3,7 +3,7 @@
 #Warn All, Off
 
 ;==============================================================================
-; WindowRatioLock V.2.1
+; WindowRatioLock V.2.2
 ; Keeps the aspect ratio of windows (or of their content area) constant.
 ;
 ; Default shortcuts (all can be switched off or rebound in the Hotkeys window):
@@ -15,7 +15,21 @@
 ;   Ctrl+Alt+Y   HOLD while resizing: use the other position mode
 ;   Ctrl+Alt+C   set the content area of the active window manually
 ;   Ctrl+Alt+P   pause / resume everything
+;   Ctrl+Alt+M   remember the preferred size and position of a window (then click its window)
+;   Ctrl+Alt+U   apply the preferred size and position of a window    (then click its window)
+;   Ctrl+Alt+E   exclude / include a program for the Alt functions   (then click its window)
+;   Ctrl+Alt+F   switch the active program to the next favorite aspect ratio
+;   Ctrl+Alt+T   keep a program always in front on/off                 (then click its window)
+;   Ctrl+Alt+Up  maximize / restore the active window
+;   Ctrl+Alt+Wheel  change the transparency of the window under the mouse
 ; All of them are OFF until switched on in the Hotkeys window.
+;
+; Global window functions (like AltDrag), all OFF by default, configured in the Hotkeys window:
+;   Alt + drag         move any window by dragging anywhere in it
+;   Alt + mouse wheel  resize the window under the mouse (up = larger, down = smaller)
+;   Alt + arrow keys   snap the active window to a half or a corner of the screen
+; One master switch "Alt functions" turns them on/off. Programs can be excluded from these functions
+; (Hotkeys window -> Exceptions).
 ;==============================================================================
 
 #Include Lib\Lang.ahk
@@ -27,7 +41,9 @@
 #Include Lib\Crop.ahk
 #Include Lib\App.ahk
 #Include Lib\Hotkeys.ahk
+#Include Lib\AltDrag.ahk
 #Include Lib\Settings.ahk
+#Include Lib\Advanced.ahk
 
 
 ; Per-monitor DPI awareness (v2): correct pixel values on scaled displays
@@ -67,6 +83,7 @@ BuildTray()
 UpdateTrayIcon()
 RegisterHotkeys()
 InstallHooks()
+SetTimer(AutostartSelfHeal, -3000)
 OnExit(Cleanup)
 
 SetTimer(ScanWindows, -1000)
