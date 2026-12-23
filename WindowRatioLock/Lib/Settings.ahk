@@ -50,22 +50,28 @@ OpenSettings(*)
     ; Sidebar
     ;--------------------------------------------------------------------------
 
-    UI.MakeCard(g, 20, 20, 250, 622, Tx("Programs"), DrawSidebarCard)
+    UI.MakeCard(g, 20, 20, 250, 662, Tx("Programs"), DrawSidebarCard)
 
-    st.List := UIList(g, 30, 62, 230, 338, SUI_OnSelect)
-    st.AddBtn := UIButton(g, 30, 408, 138, 38, "+  " Tx("UI_Add"), (*) => PickWindow(AddProgramFromClick, "PickAdd"), "accent")
-    st.RemoveBtn := UIButton(g, 176, 408, 84, 38, Tx("UI_Remove"), SUI_Remove, "danger")
+    st.List := UIList(g, 30, 62, 230, 298, SUI_OnSelect)
+    st.AddBtn := UIButton(g, 30, 368, 138, 38, "+  " Tx("UI_Add"), (*) => PickWindow(AddProgramFromClick, "PickAdd"), "accent")
+    st.RemoveBtn := UIButton(g, 176, 368, 84, 38, Tx("UI_Remove"), SUI_Remove, "danger")
 
     ; global switches
-    st.PauseTgl := UIToggle(g, 216, 464, !Cfg.Paused, SUI_OnPause)
-    st.AutoTgl := UIToggle(g, 216, 496, IsAutostartOn(), SUI_OnAutostart)
+    st.PauseTgl := UIToggle(g, 216, 424, !Cfg.Paused, SUI_OnPause)
+    st.AutoTgl := UIToggle(g, 216, 456, IsAutostartOn(), SUI_OnAutostart)
 
-    st.HotkeyBtn := UIButton(g, 30, 528, 230, 30, Tx("UI_Hotkeys") "…", OpenHotkeys, "ghost")
+    st.AltFuncTgl := UIToggle(g, 216, 488, IsAltOn(), SUI_OnAltFunctions)
+
+    st.HotkeyBtn := UIButton(g, 30, 520, 230, 30, Tx("UI_Hotkeys") "…", OpenHotkeys, "ghost")
 
     ; theme: dark / light / system
     themeIdx := (Cfg.Theme = "LIGHT") ? 2 : (Cfg.Theme = "DARK") ? 1 : 3
-    st.ThemeSeg := UISegmented(g, 30, 566, 230, 32
+    st.ThemeSeg := UISegmented(g, 30, 558, 230, 32
         , [Tx("UI_ThemeDark"), Tx("UI_ThemeLight"), Tx("UI_ThemeSystem")], themeIdx, SUI_OnTheme)
+
+    ; export / import of all settings
+    st.ExportBtn := UIButton(g, 30, 598, 112, 30, Tx("UI_Export"), ExportSettings, "ghost")
+    st.ImportBtn := UIButton(g, 148, 598, 112, 30, Tx("UI_Import"), ImportSettings, "ghost")
 
     ; language
     names := []
@@ -79,7 +85,7 @@ OpenSettings(*)
             sel := i
     }
 
-    ddl := g.AddDropDownList(UI.Pos(30, 608, 190) " Choose" sel, names)
+    ddl := g.AddDropDownList(UI.Pos(30, 640, 190) " Choose" sel, names)
     ddl.OnEvent("Change", SUI_OnLanguage)
 
     if dark
@@ -96,6 +102,9 @@ OpenSettings(*)
     st.Sub.SetFont("s9", "Segoe UI")
 
     g.AddText(UI.Pos(660, 30, 90, 22) " Right c" UI.Hex(UI.MUTED), Tx("UI_Active"))
+
+    ; advanced settings of the program (own window)
+    st.AdvBtn := UIButton(g, 676, 52, 124, 26, Tx("UI_Advanced"), OpenAdvanced, "ghost", UI.BG)
     st.ActiveTgl := UIToggle(g, 756, 28, true, (*) => SUI_Changed(), UI.BG)
 
     ;--------------------------------------------------------------------------
@@ -150,14 +159,21 @@ OpenSettings(*)
     ; Card: behavior (applies to the selected program)
     ;--------------------------------------------------------------------------
 
-    UI.MakeCard(g, 290, 530, 510, 112, Tx("UI_Behavior"), DrawBehaviorCard)
-    st.IgnoreTgl := UIToggle(g, 480, 570, true, (*) => SUI_Changed())
-    st.StartTgl := UIToggle(g, 736, 570, true, (*) => SUI_Changed())
-    st.LiveTgl := UIToggle(g, 480, 602, true, (*) => SUI_Changed())
-    st.TolSlider := UISlider(g, 630, 600, 150, 1, 10, 2, (v) => SUI_Changed()
+    UI.MakeCard(g, 290, 530, 510, 152, Tx("UI_Behavior"), DrawBehaviorCard)
+    st.IgnoreTgl := UIToggle(g, 480, 568, true, (*) => SUI_Changed())
+    st.StartTgl := UIToggle(g, 736, 568, true, (*) => SUI_Changed())
+    st.LiveTgl := UIToggle(g, 480, 596, true, (*) => SUI_Changed())
+    st.TolSlider := UISlider(g, 630, 594, 150, 1, 10, 2, (v) => SUI_Changed()
         , (v) => Format("{:.2f}", v / 100), UI.CARD, 40)
 
-    g.Show("Center w" UI.S(820) " h" UI.S(662))
+    st.AutoCorrTgl := UIToggle(g, 736, 624, true, (*) => SUI_Changed())
+
+    ; preferred size and position of the program's window: remember now / restore / delete
+    st.PrefNowBtn := UIButton(g, 496, 650, 96, 26, Tx("UI_RefNow"), SUI_PrefNow, "ghost")
+    st.PrefApplyBtn := UIButton(g, 598, 650, 112, 26, Tx("UI_RefApply"), SUI_PrefApply, "ghost")
+    st.PrefDelBtn := UIButton(g, 716, 650, 70, 26, Tx("UI_PrefDelete"), SUI_PrefDelete, "ghost")
+
+    g.Show("Center w" UI.S(820) " h" UI.S(702))
     SUI_Refresh()
 }
 
@@ -166,10 +182,11 @@ OpenSettings(*)
 
 DrawSidebarCard(cv)
 {
-    cv.Text("V.2.1", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
-    cv.RRect(20, 434, 210, 1, 0.5, UI.BORDER)
-    cv.Text(Tx("UI_LockActive"), 20, 442, 170, 28, UI.TEXT, 13.5)
-    cv.Text(Tx("UI_Autostart"), 20, 474, 170, 28, UI.TEXT, 13.5)
+    cv.Text("V.2.2", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
+    cv.RRect(20, 394, 210, 1, 0.5, UI.BORDER)
+    cv.Text(Tx("UI_LockActive"), 20, 402, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_Autostart"), 20, 434, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_AltFunctions"), 20, 466, 170, 28, UI.TEXT, 13.5)
 }
 
 DrawRatioCard(cv)
@@ -196,10 +213,12 @@ DrawCropCard(cv)
 
 DrawBehaviorCard(cv)
 {
-    cv.Text(Tx("UI_IgnoreMax"), 20, 38, 170, 28, UI.TEXT, 13.5)
-    cv.Text(Tx("UI_ApplyOnStart"), 270, 38, 170, 28, UI.TEXT, 13.5)
-    cv.Text(Tx("UI_LiveResize"), 20, 70, 170, 28, UI.TEXT, 13.5)
-    cv.Text(Tx("UI_Tolerance"), 270, 70, 70, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_IgnoreMax"), 20, 36, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_ApplyOnStart"), 270, 36, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_LiveResize"), 20, 64, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_Tolerance"), 270, 64, 70, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_AutoCorrect"), 20, 92, 415, 28, UI.TEXT, 12.5)
+    cv.Text(Tx("UI_PrefTitle"), 20, 120, 180, 28, UI.TEXT, 12.5)
 }
 
 
@@ -327,6 +346,7 @@ SUI_Load(name)
             st.Preview.Update(0, 0)
             st.RatioInfo.Set("")
             SUI_UpdateCropCard()
+            SUI_UpdatePref()
             return
         }
 
@@ -345,11 +365,13 @@ SUI_Load(name)
         st.IgnoreTgl.Set(prog.IgnoreMax, false, false)
         st.StartTgl.Set(prog.ApplyOnStart, false, false)
         st.LiveTgl.Set(prog.LiveResize, false, false)
+        st.AutoCorrTgl.Set(prog.AutoCorrect, false, false)
         st.TolSlider.Set(prog.Tolerance)
         st.CropModeSeg.Set((prog.CropMode = "MANUAL" && prog.ManualSet) ? 2 : 1)
 
         SUI_ShowRatio(prog.RatioW, prog.RatioH)
         SUI_UpdateCropCard()
+        SUI_UpdatePref()
     }
     finally
     {
@@ -373,6 +395,9 @@ SUI_SetPanelEnabled(on)
     st.IgnoreTgl.SetEnabled(on)
     st.StartTgl.SetEnabled(on)
     st.LiveTgl.SetEnabled(on)
+    st.AutoCorrTgl.SetEnabled(on)
+    st.PrefNowBtn.SetEnabled(on)
+    st.AdvBtn.SetEnabled(on)
     st.TolSlider.SetEnabled(on)
     st.RemoveBtn.SetEnabled(on)
 }
@@ -486,12 +511,13 @@ SUI_Commit()
     ignoreMax := st.IgnoreTgl.Value ? true : false
     applyStart := st.StartTgl.Value ? true : false
     live := st.LiveTgl.Value ? true : false
+    autoCorr := st.AutoCorrTgl.Value ? true : false
     tol := st.TolSlider.Value
 
     ; nothing changed -> do nothing (makes late change events harmless)
     if (w = prog.RatioW && h = prog.RatioH && pos = prog.Position && area = prog.Area
         && enabled = prog.Enabled && ignoreMax = prog.IgnoreMax && applyStart = prog.ApplyOnStart
-        && live = prog.LiveResize && tol = prog.Tolerance)
+        && live = prog.LiveResize && tol = prog.Tolerance && autoCorr = prog.AutoCorrect)
         return
 
     prog.RatioW := w
@@ -503,6 +529,7 @@ SUI_Commit()
     prog.ApplyOnStart := applyStart
     prog.LiveResize := live
     prog.Tolerance := tol
+    prog.AutoCorrect := autoCorr
 
     QueueSave()
     RescanAll()
@@ -724,6 +751,84 @@ SUI_OnPause(active)
 
     if (active = Cfg.Paused)
         TogglePause()
+}
+
+SUI_OnAltFunctions(on)
+{
+    SetAltFunctions(on)
+}
+
+;--- Ratio from content / reference size ---------------------------------------------
+
+; The selected Program (0 if none)
+SUI_CurrentProgram()
+{
+    global SUI, Programs
+
+    if (!IsObject(SUI) || SUI.Current = "" || !Programs.Has(SUI.Current))
+        return 0
+
+    return Programs[SUI.Current]
+}
+
+; Restore / delete only make sense while a preferred size and position is stored
+SUI_UpdatePref()
+{
+    global SUI
+
+    if !IsObject(SUI)
+        return
+
+    prog := SUI_CurrentProgram()
+    has := (prog && prog.PrefOn) ? true : false
+
+    SUI.PrefApplyBtn.SetEnabled(has)
+    SUI.PrefDelBtn.SetEnabled(has)
+}
+
+SUI_PrefNow(*)
+{
+    prog := SUI_CurrentProgram()
+
+    if !prog
+        return
+
+    hwnd := FindProgramWindow(prog)
+
+    if !hwnd
+    {
+        ShowStatus(Tx("ST_PrefNoWindow", DisplayProgramName(prog.Name)))
+        return
+    }
+
+    PrefSave(prog, hwnd)
+}
+
+SUI_PrefApply(*)
+{
+    prog := SUI_CurrentProgram()
+
+    if !prog
+        return
+
+    SUI_Flush()
+    hwnd := FindProgramWindow(prog)
+
+    if !hwnd
+    {
+        ShowStatus(Tx("ST_PrefNoWindow", DisplayProgramName(prog.Name)))
+        return
+    }
+
+    PrefRestore(prog, hwnd)
+}
+
+SUI_PrefDelete(*)
+{
+    prog := SUI_CurrentProgram()
+
+    if prog
+        PrefDelete(prog)
 }
 
 SUI_OnAutostart(on)
