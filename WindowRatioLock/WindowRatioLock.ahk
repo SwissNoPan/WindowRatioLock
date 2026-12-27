@@ -21,6 +21,7 @@
 ;   Ctrl+Alt+F   switch the active program to the next favorite aspect ratio
 ;   Ctrl+Alt+T   keep a program always in front on/off                 (then click its window)
 ;   Ctrl+Alt+Up  maximize / restore the active window
+;   Ctrl+Alt+G   exception of the global aspect ratio on/off          (then click its window)
 ;   Ctrl+Alt+Wheel  change the transparency of the window under the mouse
 ; All of them are OFF until switched on in the Hotkeys window.
 ;
@@ -42,6 +43,8 @@
 #Include Lib\App.ahk
 #Include Lib\Hotkeys.ahk
 #Include Lib\AltDrag.ahk
+#Include Lib\AltSettings.ahk
+#Include Lib\GlobalRatio.ahk
 #Include Lib\Settings.ahk
 #Include Lib\Advanced.ahk
 
