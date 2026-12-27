@@ -76,7 +76,34 @@ ProgramOfWindow(hwnd)
     try
         name := WinGetProcessName("ahk_id " hwnd)
 
-    return (name != "" && Programs.Has(name)) ? Programs[name] : 0
+    if (name = "")
+        return 0
+
+    return ProgramForProcess(hwnd, name)
+}
+
+; The "program" that governs a window: its entry in the program list, or (global aspect ratio lock
+; on, window qualifies) the global stand-in. 0 if none.
+ProgramForProcess(hwnd, name)
+{
+    global Programs, GlobalProg
+
+    if Programs.Has(name)
+        return Programs[name]
+
+    return GlobalWindowOk(hwnd, name) ? GlobalProg : 0
+}
+
+; Does the global aspect ratio lock apply to this window?
+GlobalWindowOk(hwnd, name)
+{
+    global Cfg, Programs
+
+    if (!Cfg.GlobalOn || Programs.Has(name) || Cfg.GlobalExclude.Has(name))
+        return false
+
+    ; resizable normal window; the exceptions of the Alt functions do not count here
+    return AltWindowOk(hwnd, true, false, false)
 }
 
 ; Is the ratio lock currently in charge of this window?
@@ -1150,10 +1177,11 @@ ScanWindows(force := false)
         catch
             continue
 
-        if !Programs.Has(name)
+        prog := ProgramForProcess(hwnd, name)
+
+        if !prog
             continue
 
-        prog := Programs[name]
         known[hwnd] := prog           ; watched for layout / size changes (see ReapplyTick)
 
         if Engine.Checked.Has(hwnd)
@@ -1686,10 +1714,10 @@ WinEventProc(hook, event, hwnd, idObject, idChild, thread, time)
     catch
         return
 
-    if !Programs.Has(name)
-        return
+    prog := ProgramForProcess(hwnd, name)
 
-    prog := Programs[name]
+    if !prog
+        return
 
     if (event = 0x000A)                 ; EVENT_SYSTEM_MOVESIZESTART
     {
