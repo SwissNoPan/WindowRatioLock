@@ -10,6 +10,13 @@ global Cfg := {
     AltFunctions: false,     ; master switch of all Alt functions (move / wheel resize / snap), off by default
     AltWheelStep: 5,         ; size change in % per notch of the mouse wheel (Alt + wheel)
     AltDragRaise: true,      ; Alt + drag brings the window to the front (false: moves it without raising it)
+    AltWheelEdge: "OTHER",   ; Alt + wheel at the screen edge: "STOP" (cannot grow), "OTHER" (grows to the other side),
+                             ; "BEYOND" (grows beyond the edge of the screen)
+    GlobalOn: false,         ; global aspect ratio lock for every other window (off by default)
+    GlobalRatioW: 16,
+    GlobalRatioH: 9,
+    GlobalPos: "CENTER",     ; "TOPLEFT" or "CENTER": which point stays fixed
+    GlobalExclude: Map(),    ; process names that are exceptions of the global aspect ratio lock
     AltTransStep: 5,         ; transparency change in % per notch (Ctrl + Alt + wheel)
     AutostartTarget: "",     ; file the autostart task points to (to notice that the program was moved)
     NoSave: false,           ; set while settings are imported: the old values must not be written back
@@ -26,6 +33,30 @@ global Cfg := {
 }
 
 Cfg.AltExclude.CaseSense := "Off"
+Cfg.GlobalExclude.CaseSense := "Off"
+
+; Stand-in "program" for the global aspect ratio lock: all windows of programs that are not in the list (and not
+; exceptions) are handled like a program with these settings (whole window, no automatic corrections)
+global GlobalProg := 0
+
+GlobalProgSync()
+{
+    global Cfg, GlobalProg
+
+    if !IsObject(GlobalProg)
+        GlobalProg := Program("*global*")
+
+    GlobalProg.RatioW := Cfg.GlobalRatioW
+    GlobalProg.RatioH := Cfg.GlobalRatioH
+    GlobalProg.Position := Cfg.GlobalPos
+    GlobalProg.Area := "WINDOW"
+    GlobalProg.Enabled := true
+    GlobalProg.IgnoreMax := true
+    GlobalProg.ApplyOnStart := false
+    GlobalProg.LiveResize := true
+    GlobalProg.AutoCorrect := false
+    GlobalProg.Tolerance := 2
+}
 
 ; Aspect ratios that can be chosen as favorites / for monitor profiles
 global RatioPresets := ["16:9", "16:10", "4:3", "3:2", "21:9", "32:9", "1:1", "5:4", "9:16", "3:4"]
@@ -119,9 +150,11 @@ HotkeyDefaults()
         "altmax", {Key: "^!Up", On: false},      ; maximize / restore the active window (any window)
         "mousecap", {Key: "^!l", On: false},     ; capture the mouse in the active program (window or content) / release it
         "altexclude", {Key: "^!e", On: false},   ; exclude / include a program for the Alt functions (click its window)
+        "globalexclude", {Key: "^!g", On: false}, ; exception of the global aspect ratio lock on/off (click its window)
         ; The Alt functions below are on by default, but only work while the master switch
         ; "Alt functions" (Cfg.AltFunctions, off by default) is on.
         "altdrag", {Key: "!LButton", On: true},  ; hold + drag anywhere in a window: move it
+        "altdragalt", {Key: "!+LButton", On: true}, ; the same, with the opposite "bring to front" behavior
         "altwheel", {Key: "!WheelUp", On: true}, ; hold + mouse wheel: resize the window under the mouse
         "alttrans", {Key: "^!WheelUp", On: true}, ; Ctrl + Alt + mouse wheel: change the transparency of the window under the mouse
         "snapup", {Key: "!Up", On: true},        ; snap the active window: upper half
@@ -180,6 +213,25 @@ LoadConfig()
     }
     else
         Cfg.AltFunctions := (altMaster = 1)
+
+    edge := StrUpper(IniRead(f, "General", "AltWheelEdge", "OTHER"))
+    Cfg.AltWheelEdge := (edge = "STOP" || edge = "BEYOND") ? edge : "OTHER"
+    Cfg.GlobalOn := (IniRead(f, "General", "GlobalOn", 0) = 1)
+    Cfg.GlobalRatioW := Clamp(ToInt(IniRead(f, "General", "GlobalRatioW", 16), 16), 1, 999)
+    Cfg.GlobalRatioH := Clamp(ToInt(IniRead(f, "General", "GlobalRatioH", 9), 9), 1, 999)
+    Cfg.GlobalPos := (StrUpper(IniRead(f, "General", "GlobalPos", "CENTER")) = "TOPLEFT") ? "TOPLEFT" : "CENTER"
+
+    Cfg.GlobalExclude.Clear()
+
+    Loop ToInt(IniRead(f, "GlobalExclude", "Count", 0))
+    {
+        gxName := IniRead(f, "GlobalExclude", "Item" A_Index, "")
+
+        if (gxName != "")
+            Cfg.GlobalExclude[gxName] := IniRead(f, "GlobalExclude", "Path" A_Index, "")
+    }
+
+    GlobalProgSync()
 
     Cfg.AltDragRaise := (IniRead(f, "General", "AltDragRaise", 1) = 1)
     Cfg.AltTransStep := Clamp(ToInt(IniRead(f, "General", "AltTransStep", 5), 5), 1, 20)
@@ -294,6 +346,25 @@ SaveConfig()
     IniWrite(Cfg.AltFunctions ? 1 : 0, f, "General", "AltFunctions")
     IniWrite(Cfg.AltWheelStep, f, "General", "AltWheelStep")
     IniWrite(Cfg.AltDragRaise ? 1 : 0, f, "General", "AltDragRaise")
+    IniWrite(Cfg.AltWheelEdge, f, "General", "AltWheelEdge")
+    IniWrite(Cfg.GlobalOn ? 1 : 0, f, "General", "GlobalOn")
+    IniWrite(Cfg.GlobalRatioW, f, "General", "GlobalRatioW")
+    IniWrite(Cfg.GlobalRatioH, f, "General", "GlobalRatioH")
+    IniWrite(Cfg.GlobalPos, f, "General", "GlobalPos")
+
+    try
+        IniDelete(f, "GlobalExclude")
+
+    gxCount := 0
+
+    for gxName, gxPath in Cfg.GlobalExclude
+    {
+        gxCount++
+        IniWrite(gxName, f, "GlobalExclude", "Item" gxCount)
+        IniWrite(Type(gxPath) = "String" ? gxPath : "", f, "GlobalExclude", "Path" gxCount)
+    }
+
+    IniWrite(gxCount, f, "GlobalExclude", "Count")
     IniWrite(Cfg.AltTransStep, f, "General", "AltTransStep")
     IniWrite(Cfg.AutostartTarget, f, "General", "AutostartTarget")
     IniWrite(Cfg.AltWheelAnchor, f, "General", "AltWheelAnchor")
