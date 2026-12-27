@@ -63,7 +63,7 @@ AltExcluded(hwnd)
 
 ; Checks a top-level window. needResize: it must have a sizing border; allowMax: a maximized
 ; window is fine (it is restored first).
-AltWindowOk(root, needResize := false, allowMax := false)
+AltWindowOk(root, needResize := false, allowMax := false, useAltEx := true)
 {
     global AltDragSkipClasses
 
@@ -98,7 +98,7 @@ AltWindowOk(root, needResize := false, allowMax := false)
     if IsFullscreen(root)
         return false
 
-    if AltExcluded(root)
+    if (useAltEx && AltExcluded(root))
         return false
 
     return true
@@ -164,6 +164,55 @@ AltSnapHotIf(*)
 
 AltDragRun(*)
 {
+    AltDragStart(false)
+}
+
+; The same with the opposite "bring to front" behavior (the shortcut has an extra key, e.g. Shift)
+AltDragRunInvert(*)
+{
+    AltDragStart(true)
+}
+
+; The modifier keys that the "inverted" shortcut has in addition to the normal Alt + drag
+AltDragExtraMods()
+{
+    global Cfg
+
+    a := HotkeyMods(Cfg.Hotkeys["altdragalt"].Key)
+    b := HotkeyMods(Cfg.Hotkeys["altdrag"].Key)
+    extra := ""
+
+    Loop Parse a
+    {
+        if !InStr(b, A_LoopField)
+            extra .= A_LoopField
+    }
+
+    return extra
+}
+
+; Are all of these modifiers held down right now? (^ Ctrl, ! Alt, + Shift, # Win)
+ModsHeld(mods)
+{
+    if (mods = "")
+        return false
+
+    Loop Parse mods
+    {
+        held := (A_LoopField = "^") ? GetKeyState("Ctrl", "P")
+            : (A_LoopField = "!") ? GetKeyState("Alt", "P")
+            : (A_LoopField = "+") ? GetKeyState("Shift", "P")
+            : (GetKeyState("LWin", "P") || GetKeyState("RWin", "P"))
+
+        if !held
+            return false
+    }
+
+    return true
+}
+
+AltDragStart(invert)
+{
     global AltDragState, Engine, Cfg
 
     if AltDragState.Active
@@ -184,14 +233,27 @@ AltDragRun(*)
 
         ; bring the window to the front (switch "bring to front" in the Hotkeys window); without it
         ; a window that lies partly behind another one can be moved without being raised
-        if Cfg.AltDragRaise
+        raise := Cfg.AltDragRaise ? true : false
+
+        if invert
+            raise := !raise
+
+        raised := false
+
+        if raise
         {
+            raised := true
+
             try
             {
                 if !WinActive("ahk_id " root)
                     WinActivate("ahk_id " root)
             }
         }
+
+        ; pressing the extra key of the "inverted" shortcut during the drag brings a window that was
+        ; moved without raising it to the front
+        extraMods := invert ? "" : AltDragExtraMods()
 
         ; a window docked with Alt + arrow keys (without keeping its ratio) is taken away: it gets back
         ; the size it had before and the ratio of its program
@@ -214,6 +276,14 @@ AltDragRun(*)
         {
             if !DllCall("IsWindow", "Ptr", root)
                 break
+
+            if (!raised && extraMods != "" && ModsHeld(extraMods))
+            {
+                raised := true
+
+                try
+                    WinActivate("ahk_id " root)
+            }
 
             CursorPos(&cx, &cy)
             nx := wx + cx - sx
@@ -316,23 +386,55 @@ AltResizeWindow(hwnd, factor)
     dh := wr.H - fr.H
 
     mon := MonitorInfo(hwnd)
+    mw := mon.R - mon.L
+    mh := mon.B - mon.T
 
-    nfw := Clamp(Round(fr.W * factor), 160, mon.R - mon.L)
-    nfh := Clamp(Round(fr.H * factor), 120, mon.B - mon.T)
+    ; Which point stays fixed: the global position of the Alt functions. A configured program (ratio
+    ; lock active) uses its own position setting instead, unless the switch "global position also applies
+    ; to programs" is on.
+    prog := ProgramOfWindow(hwnd)
+    active := (prog && RatioActive(hwnd, prog)) ? true : false
+    pos := (active && !Cfg.AltWheelGlobalPos) ? EffectivePosition(prog) : Cfg.AltWheelAnchor
+
+    ; What happens at the edge of the screen: STOP (the window cannot grow any more), OTHER (it grows
+    ; to the other side) or BEYOND (it grows over the edge of the screen)
+    edge := Cfg.AltWheelEdge
+    f := factor
+
+    if (edge = "STOP" && f > 1)
+    {
+        cx := fr.X + fr.W / 2
+        cy := fr.Y + fr.H / 2
+
+        if (pos = "TOPLEFT")
+        {
+            limW := (mon.R - fr.X) / fr.W
+            limH := (mon.B - fr.Y) / fr.H
+        }
+        else
+        {
+            limW := 2 * Min(cx - mon.L, mon.R - cx) / fr.W
+            limH := 2 * Min(cy - mon.T, mon.B - cy) / fr.H
+        }
+
+        f := Min(f, limW, limH)
+
+        if (f <= 1.002)
+            return                          ; at the edge already
+    }
+
+    maxW := (edge = "BEYOND") ? mw * 3 : mw
+    maxH := (edge = "BEYOND") ? mh * 3 : mh
+
+    nfw := Clamp(Round(fr.W * f), 160, maxW)
+    nfh := Clamp(Round(fr.H * f), 120, maxH)
 
     ; keep the proportions when a limit was reached
     fx := nfw / fr.W
     fy := nfh / fr.H
-    f := (factor >= 1) ? Min(fx, fy) : Max(fx, fy)
-    nfw := Round(fr.W * f)
-    nfh := Round(fr.H * f)
-
-    ; Which point stays fixed: the global position of the Alt functions (Hotkeys window). A
-    ; configured program (ratio lock active) uses its own position setting instead, unless the
-    ; switch "global position also applies to programs" is on.
-    prog := ProgramOfWindow(hwnd)
-    active := (prog && RatioActive(hwnd, prog)) ? true : false
-    pos := (active && !Cfg.AltWheelGlobalPos) ? EffectivePosition(prog) : Cfg.AltWheelAnchor
+    f2 := (f >= 1) ? Min(fx, fy) : Max(fx, fy)
+    nfw := Round(fr.W * f2)
+    nfh := Round(fr.H * f2)
 
     if (pos = "TOPLEFT")
     {
@@ -345,9 +447,12 @@ AltResizeWindow(hwnd, factor)
         nfy := Round(fr.Y + fr.H / 2 - nfh / 2)
     }
 
-    ; but inside the work area
-    nfx := Clamp(nfx, mon.L, Max(mon.L, mon.R - nfw))
-    nfy := Clamp(nfy, mon.T, Max(mon.T, mon.B - nfh))
+    ; STOP / OTHER: the window stays inside the work area (a growing window is pushed to the other side)
+    if (edge != "BEYOND")
+    {
+        nfx := Clamp(nfx, mon.L, Max(mon.L, mon.R - nfw))
+        nfy := Clamp(nfy, mon.T, Max(mon.T, mon.B - nfh))
+    }
 
     ox := nfx - dl
     oy := nfy - dt
@@ -396,6 +501,40 @@ AltSnapLeft(*)
 AltSnapRight(*)
 {
     AltSnap("R")
+}
+
+; Corners with a key of their own (assigned in the Hotkeys window)
+AltSnapTL(*)
+{
+    AltSnapCornerKey(-1, -1)
+}
+
+AltSnapTR(*)
+{
+    AltSnapCornerKey(1, -1)
+}
+
+AltSnapBL(*)
+{
+    AltSnapCornerKey(-1, 1)
+}
+
+AltSnapBR(*)
+{
+    AltSnapCornerKey(1, 1)
+}
+
+AltSnapCornerKey(h, v)
+{
+    hwnd := AltSnapTarget()
+
+    if !hwnd
+        return
+
+    try
+        Send("{Blind}{vkE8}")                 ; no menu bar when Alt is released
+
+    AltSnapPlace(hwnd, h, v)
 }
 
 ; Is the key of a snap shortcut (id) held right now?
@@ -973,6 +1112,54 @@ AltExcludeToggleFromWindow(hwnd)
 
     QueueSave()
     AltExRefresh()
+}
+
+; Hotkey: click a window -> exception of the global aspect ratio lock for its program on/off
+HotGlobalExclude(*)
+{
+    PickWindow(GlobalExcludeToggleFromWindow, "PickGlobalExclude")
+}
+
+GlobalExcludeToggleFromWindow(hwnd)
+{
+    global Cfg
+
+    if IsOwnWindow(hwnd)
+    {
+        ShowStatus(Tx("NoWindowSelected"))
+        return
+    }
+
+    name := ""
+
+    try
+        name := WinGetProcessName("ahk_id " hwnd)
+
+    if (name = "")
+    {
+        ShowStatus(Tx("ProgramNotDetected"))
+        return
+    }
+
+    if Cfg.GlobalExclude.Has(name)
+    {
+        Cfg.GlobalExclude.Delete(name)
+        ShowStatus(Tx("ST_GlobalOn", DisplayProgramName(name)))
+    }
+    else
+    {
+        path := ""
+
+        try
+            path := WinGetProcessPath("ahk_id " hwnd)
+
+        Cfg.GlobalExclude[name] := path
+        ShowStatus(Tx("ST_GlobalOff", DisplayProgramName(name)))
+    }
+
+    QueueSave()
+    RescanAll()
+    GlobalExRefresh()
 }
 
 OpenAltExceptions(*)
