@@ -47,14 +47,18 @@ OpenAdvanced(*)
     st.TopTgl := UIToggle(g, 20 + 560 - 76, 20 + 20, prog.AlwaysOnTop, AdvTopmost)
 
     ; --- favorite aspect ratios ---------------------------------------------------------------
-    UI.MakeCard(g, 20, 100, 560, 246, Tx("Adv_Favs"), DrawAdvCard2)
+    UI.MakeCard(g, 20, 100, 560, 310, Tx("Adv_Favs"), DrawAdvCard2)
 
     for i, preset in RatioPresets
         st.Favs[preset] := UIToggle(g, 40 + Mod(i - 1, 2) * 270, 154 + ((i - 1) // 2) * 36, AdvFavHas(prog, preset), AdvFav.Bind(preset))
 
+    ; own input: any ratios, separated by commas (21:9, 2.39:1, 1920x800 ...)
+    st.FavEdit := g.AddEdit(UI.Pos(40, 100 + 262, 520, 28) " -E0x200 Background" UI.Hex(UI.FIELD) " c" UI.Hex(UI.TEXT), AdvFavText(prog))
+    st.FavEdit.OnEvent("Change", AdvFavEdit)
+
     ; --- monitor profiles ---------------------------------------------------------------------
-    st.Card3 := UI.MakeCard(g, 20, 362, 560, 244, Tx("Adv_MonOn"), DrawAdvCard3)
-    st.MonTgl := UIToggle(g, 20 + 560 - 76, 362 + 12, prog.MonOn, AdvMonOn)
+    st.Card3 := UI.MakeCard(g, 20, 426, 560, 244, Tx("Adv_MonOn"), DrawAdvCard3)
+    st.MonTgl := UIToggle(g, 20 + 560 - 76, 426 + 12, prog.MonOn, AdvMonOn)
 
     items := [Tx("Adv_MonSame")]
 
@@ -75,21 +79,17 @@ OpenAdvanced(*)
         MonitorGet(idx, &ml, &mt, &mr, &mb)
         st.Mons.Push({Key: key, Idx: idx, Size: (mr - ml) "×" (mb - mt)})
 
-        y := 362 + 56 + (idx - 1) * 44
+        y := 426 + 56 + (idx - 1) * 44
         prof := prog.Profiles.Has(key) ? prog.Profiles[key] : 0
 
-        sel := 1
+        ; a drop-down list with an input field: pick a ratio or type any (21:9, 2.39:1, 1920x800 ...)
+        ddl := g.AddComboBox(UI.Pos(20 + 200, y, 130), items)
 
         if (prof && prof.RW > 0)
-        {
-            for i, preset in RatioPresets
-            {
-                if (preset = prof.RW ":" prof.RH)
-                    sel := i + 1
-            }
-        }
+            ddl.Text := prof.RW ":" prof.RH
+        else
+            ddl.Choose(1)
 
-        ddl := g.AddDropDownList(UI.Pos(20 + 200, y, 130) " Choose" sel, items)
         ddl.OnEvent("Change", AdvMonRatio.Bind(key))
 
         if dark
@@ -103,7 +103,7 @@ OpenAdvanced(*)
 
     AdvApplyState()
 
-    g.Show("Center w" UI.S(600) " h" UI.S(626))
+    g.Show("Center w" UI.S(600) " h" UI.S(690))
 }
 
 DrawAdvCard1(cv)
@@ -115,6 +115,8 @@ DrawAdvCard2(cv)
 {
     for i, preset in RatioPresets
         cv.Text(preset, 20 + Mod(i - 1, 2) * 270 + 56, 54 + ((i - 1) // 2) * 36 - 2, 150, 28, UI.TEXT, 14)
+
+    cv.Text(Tx("Adv_FavsEdit"), 20, 234, 520, 22, UI.MUTED, 11.5)
 }
 
 DrawAdvCard3(cv)
@@ -165,9 +167,31 @@ AdvRefresh()
         AdvState.TopTgl.Set(AdvState.Prog.AlwaysOnTop, false, false)
 }
 
+; The favorites of a program as a list of "W:H" texts
+AdvFavList(prog)
+{
+    list := []
+
+    for r in FavList(prog)
+        list.Push(r.W ":" r.H)
+
+    return list
+}
+
+; ... as text for the input field: "16:9, 21:9"
+AdvFavText(prog)
+{
+    text := ""
+
+    for item in AdvFavList(prog)
+        text .= (text = "" ? "" : ", ") item
+
+    return text
+}
+
 AdvFavHas(prog, preset)
 {
-    for item in StrSplit(prog.Favs, "|")
+    for item in AdvFavList(prog)
     {
         if (item = preset)
             return true
@@ -186,21 +210,71 @@ AdvTopmost(on)
     QueueSave()
 }
 
+; A switch of a standard ratio: adds / removes it (own entries of the input field stay)
 AdvFav(preset, on)
 {
     global AdvState
 
     prog := AdvState.Prog
-    list := ""
+    list := AdvFavList(prog)
+    out := []
+    has := false
 
-    for p in RatioPresets
+    for item in list
     {
-        if ((p = preset) ? on : AdvFavHas(prog, p))
-            list .= (list = "" ? "" : "|") p
+        if (item = preset)
+        {
+            has := true
+
+            if on
+                out.Push(item)
+        }
+        else
+            out.Push(item)
     }
 
-    prog.Favs := list
+    if (on && !has)
+        out.Push(preset)
+
+    text := ""
+
+    for item in out
+        text .= (text = "" ? "" : "|") item
+
+    prog.Favs := text
     QueueSave()
+
+    ; show the new list in the input field
+    try
+        AdvState.FavEdit.Value := AdvFavText(prog)
+}
+
+; The input field was edited: every entry that can be read is a favorite
+AdvFavEdit(ctrl, *)
+{
+    global AdvState
+
+    prog := AdvState.Prog
+    text := ""
+    seen := Map()
+
+    for token in StrSplit(ctrl.Value, [",", ";"])
+    {
+        r := ParseRatio(token)
+
+        if (r && !seen.Has(r.W ":" r.H))
+        {
+            seen[r.W ":" r.H] := true
+            text .= (text = "" ? "" : "|") r.W ":" r.H
+        }
+    }
+
+    prog.Favs := text
+    QueueSave()
+
+    ; the switches of the standard ratios follow
+    for preset, tgl in AdvState.Favs
+        tgl.Set(AdvFavHas(prog, preset), false, false)
 }
 
 AdvMonOn(on)
@@ -239,24 +313,31 @@ AdvCleanProfile(key)
 
 AdvMonRatio(key, ctrl, *)
 {
-    prof := AdvProfile(key)
-    idx := ctrl.Value
+    text := Trim(ctrl.Text)
 
-    if (idx <= 1)
+    prof := AdvProfile(key)
+
+    if (text = "" || text = Tx("Adv_MonSame"))
     {
         prof.RW := 0
         prof.RH := 0
     }
     else
     {
-        p := StrSplit(RatioPresets[idx - 1], ":")
-        prof.RW := ToInt(p[1])
-        prof.RH := ToInt(p[2])
+        r := ParseRatio(text)
+
+        if !r
+            return                          ; still being typed
+
+        prof.RW := r.W
+        prof.RH := r.H
     }
 
     AdvCleanProfile(key)
     QueueSave()
-    RescanAll()
+
+    ; applied when the typing has paused
+    SetTimer(RescanAll, -700)
 }
 
 ; Remembers the size and position of the program's window that is on this monitor
