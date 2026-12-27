@@ -52,26 +52,28 @@ OpenSettings(*)
 
     UI.MakeCard(g, 20, 20, 250, 662, Tx("Programs"), DrawSidebarCard)
 
-    st.List := UIList(g, 30, 62, 230, 298, SUI_OnSelect)
-    st.AddBtn := UIButton(g, 30, 368, 138, 38, "+  " Tx("UI_Add"), (*) => PickWindow(AddProgramFromClick, "PickAdd"), "accent")
-    st.RemoveBtn := UIButton(g, 176, 368, 84, 38, Tx("UI_Remove"), SUI_Remove, "danger")
+    st.List := UIList(g, 30, 62, 230, 232, SUI_OnSelect)
+    st.AddBtn := UIButton(g, 30, 302, 138, 38, "+  " Tx("UI_Add"), (*) => PickWindow(AddProgramFromClick, "PickAdd"), "accent")
+    st.RemoveBtn := UIButton(g, 176, 302, 84, 38, Tx("UI_Remove"), SUI_Remove, "danger")
 
     ; global switches
-    st.PauseTgl := UIToggle(g, 216, 424, !Cfg.Paused, SUI_OnPause)
-    st.AutoTgl := UIToggle(g, 216, 456, IsAutostartOn(), SUI_OnAutostart)
+    st.PauseTgl := UIToggle(g, 216, 360, !Cfg.Paused, SUI_OnPause)
+    st.AutoTgl := UIToggle(g, 216, 392, IsAutostartOn(), SUI_OnAutostart)
 
-    st.AltFuncTgl := UIToggle(g, 216, 488, IsAltOn(), SUI_OnAltFunctions)
+    st.AltFuncTgl := UIToggle(g, 216, 424, IsAltOn(), SUI_OnAltFunctions)
 
-    st.HotkeyBtn := UIButton(g, 30, 520, 230, 30, Tx("UI_Hotkeys") "…", OpenHotkeys, "ghost")
+    st.AltBtn := UIButton(g, 30, 462, 230, 30, Tx("UI_AltFunctions") "…", OpenAltWindow, "ghost")
+    st.HotkeyBtn := UIButton(g, 30, 498, 230, 30, Tx("UI_Hotkeys") "…", OpenHotkeys, "ghost")
 
     ; theme: dark / light / system
     themeIdx := (Cfg.Theme = "LIGHT") ? 2 : (Cfg.Theme = "DARK") ? 1 : 3
-    st.ThemeSeg := UISegmented(g, 30, 558, 230, 32
+    st.GlobBtn := UIButton(g, 30, 534, 230, 30, Tx("UI_GlobalRatio") "…", OpenGlobalWindow, "ghost")
+    st.ThemeSeg := UISegmented(g, 30, 574, 230, 32
         , [Tx("UI_ThemeDark"), Tx("UI_ThemeLight"), Tx("UI_ThemeSystem")], themeIdx, SUI_OnTheme)
 
     ; export / import of all settings
-    st.ExportBtn := UIButton(g, 30, 598, 112, 30, Tx("UI_Export"), ExportSettings, "ghost")
-    st.ImportBtn := UIButton(g, 148, 598, 112, 30, Tx("UI_Import"), ImportSettings, "ghost")
+    st.ExportBtn := UIButton(g, 30, 612, 112, 30, Tx("UI_Export"), ExportSettings, "ghost")
+    st.ImportBtn := UIButton(g, 148, 612, 112, 30, Tx("UI_Import"), ImportSettings, "ghost")
 
     ; language
     names := []
@@ -85,7 +87,7 @@ OpenSettings(*)
             sel := i
     }
 
-    ddl := g.AddDropDownList(UI.Pos(30, 640, 190) " Choose" sel, names)
+    ddl := g.AddDropDownList(UI.Pos(30, 650, 190) " Choose" sel, names)
     ddl.OnEvent("Change", SUI_OnLanguage)
 
     if dark
@@ -183,10 +185,10 @@ OpenSettings(*)
 DrawSidebarCard(cv)
 {
     cv.Text("V.2.2", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
-    cv.RRect(20, 394, 210, 1, 0.5, UI.BORDER)
-    cv.Text(Tx("UI_LockActive"), 20, 402, 170, 28, UI.TEXT, 13.5)
-    cv.Text(Tx("UI_Autostart"), 20, 434, 170, 28, UI.TEXT, 13.5)
-    cv.Text(Tx("UI_AltFunctions"), 20, 466, 170, 28, UI.TEXT, 13.5)
+    cv.RRect(20, 330, 210, 1, 0.5, UI.BORDER)
+    cv.Text(Tx("UI_LockActive"), 20, 338, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_Autostart"), 20, 370, 170, 28, UI.TEXT, 13.5)
+    cv.Text(Tx("UI_AltFunctions"), 20, 402, 170, 28, UI.TEXT, 13.5)
 }
 
 DrawRatioCard(cv)
