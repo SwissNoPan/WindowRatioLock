@@ -57,6 +57,18 @@ HotkeyHandler(id)
             return AltTransUp                 ; the wheel-down key is registered with it (see RegisterHotkeys)
         case "altdrag":
             return AltDragRun
+        case "altdragalt":
+            return AltDragRunInvert
+        case "snaptl":
+            return AltSnapTL
+        case "snaptr":
+            return AltSnapTR
+        case "snapbl":
+            return AltSnapBL
+        case "snapbr":
+            return AltSnapBR
+        case "globalexclude":
+            return HotGlobalExclude
         case "altwheel":
             return AltWheelUp                 ; the wheel-down key is registered with it (see RegisterHotkeys)
         case "snapup":
@@ -80,11 +92,11 @@ HotkeyContext(id)
 {
     switch id
     {
-        case "altdrag", "alttrans":
+        case "altdrag", "altdragalt", "alttrans":
             return AltDragHotIf
         case "altwheel":
             return AltWheelHotIf
-        case "snapup", "snapdown", "snapleft", "snapright", "altmax":
+        case "snapup", "snapdown", "snapleft", "snapright", "snaptl", "snaptr", "snapbl", "snapbr", "altmax":
             return AltSnapHotIf
     }
 
@@ -94,7 +106,7 @@ HotkeyContext(id)
 ; These shortcuts are "modifier + mouse action": only the modifier keys can be changed
 IsMouseHotkey(id)
 {
-    return (id = "altdrag" || id = "altwheel" || id = "alttrans")
+    return (id = "altdrag" || id = "altdragalt" || id = "altwheel" || id = "alttrans")
 }
 
 ; Order, label key and (optional) label suffix of the shortcuts in the Hotkeys window
@@ -113,14 +125,16 @@ HotkeyRowsLeft()
         ["prefrestore", "HK_PrefRestore"],
         ["mousecap", "HK_MouseCap"],
         ["ratiocycle", "HK_RatioCycle"],
-        ["topmost", "HK_Topmost"]
+        ["topmost", "HK_Topmost"],
+        ["globalexclude", "HK_GlobalExclude"]
     ]
 }
 
 ; Ids of the shortcuts that belong to the Alt functions (switched off with the master switch)
 AltRowIds()
 {
-    return ["altdrag", "altwheel", "alttrans", "snapup", "snapdown", "snapleft", "snapright", "altmax", "altexclude"]
+    return ["altdrag", "altdragalt", "altwheel", "alttrans", "snapup", "snapdown", "snapleft", "snapright"
+        , "snaptl", "snaptr", "snapbl", "snapbr", "altmax", "altexclude"]
 }
 
 IsAltId(id)
@@ -220,6 +234,39 @@ UnregisterHotkeys()
     }
 
     HotRegistered.Clear()
+}
+
+; Modifier prefix of a key string: "^!z" -> "^!"
+HotkeyMods(key)
+{
+    mods := ""
+    i := 1
+
+    while (i <= StrLen(key) && InStr("^!+#", SubStr(key, i, 1)))
+    {
+        mods .= SubStr(key, i, 1)
+        i++
+    }
+
+    return mods
+}
+
+IsCornerId(id)
+{
+    return (id = "snaptl" || id = "snaptr" || id = "snapbl" || id = "snapbr")
+}
+
+; Text of the key button of a row. A corner without an own key shows the keys of its two arrows.
+HotkeyLabel(id)
+{
+    global Cfg
+
+    hk := Cfg.Hotkeys[id]
+
+    if (hk.Key = "" && IsCornerId(id))
+        return AltCornerText(id)
+
+    return HotkeyText(hk.Key)
 }
 
 ; Key without its modifier prefix: "^!z" -> "z"
@@ -431,58 +478,43 @@ HotkeyCaptureKey(onDone, ih, vk, sc)
 
 
 ;==============================================================================
-; Hotkey window: two pages (tabs): shortcuts for the programs / system-wide Alt functions
+; Hotkey window: shortcuts of the programs (left) and ALL shortcuts of the Alt functions (right)
+; The right card has no on/off switches (they are in the window "Alt functions"); entries of functions
+; that are switched off are dimmed and marked.
 ;==============================================================================
 
-; Positions (card-local) of the elements of the Alt pages
 HkLayout()
 {
-    return {Top: 66, H1: 610, H2: 430
-        , Master: 46, SecMove: 96, Drag: 116, Raise: 152, Wheel: 186, Step: 222, Anchor: 254, GlobalPos: 286
-        , SecTrans: 330, Trans: 350, TransStep: 386
-        , SecSnap: 46, Cols: 70, Snap0: 90, KeepRatio: 246, Max: 290, Exclude: 328, ExBtn: 370}
+    return {Top: 20, H: 650, Hint: 44, OpenBtn: 88, Rows0: 130, Pitch: 36}
 }
 
-; Which parts of the Alt area are active: the master switch and the single functions. Everything that
-; belongs to an inactive part is grayed out.
-AltAreaState()
+; Order, label key and (optional) label suffix of the Alt shortcuts in the Hotkeys window
+AltShortcutRows()
+{
+    return [
+        ["altdrag", "HK_AltDrag"],
+        ["altdragalt", "HK_AltDragAlt"],
+        ["altwheel", "HK_AltWheel"],
+        ["alttrans", "HK_AltTrans"],
+        ["snapup", "HK_Snap", "↑"],
+        ["snapdown", "HK_Snap", "↓"],
+        ["snapleft", "HK_Snap", "←"],
+        ["snapright", "HK_Snap", "→"],
+        ["snaptl", "HK_SnapCorner", "↖"],
+        ["snaptr", "HK_SnapCorner", "↗"],
+        ["snapbl", "HK_SnapCorner", "↙"],
+        ["snapbr", "HK_SnapCorner", "↘"],
+        ["altmax", "HK_AltMax"],
+        ["altexclude", "HK_AltExclude"]
+    ]
+}
+
+; Is this Alt shortcut active right now (master switch and its own switch)?
+AltShortcutOn(id)
 {
     global Cfg
 
-    master := Cfg.AltFunctions ? true : false
-    snap := false
-
-    if master
-    {
-        for id in ["snapup", "snapdown", "snapleft", "snapright", "snaptl", "snaptr", "snapbl", "snapbr"]
-        {
-            if Cfg.Hotkeys[id].On
-                snap := true
-        }
-    }
-
-    return {Master: master, Drag: (master && Cfg.Hotkeys["altdrag"].On) ? true : false
-        , Wheel: (master && Cfg.Hotkeys["altwheel"].On) ? true : false
-        , Trans: (master && Cfg.Hotkeys["alttrans"].On) ? true : false, Snap: snap}
-}
-
-; Remembers a control of the current page (to show / hide it when the tab is switched)
-HkReg(obj)
-{
-    global HKS
-
-    HKS.Pages[HKS.Col].Push(obj)
-
-    return obj
-}
-
-; A card (picture) of the current page
-HkCard(g, x, y, w, h, title, drawFn)
-{
-    pic := UI.MakeCard(g, x, y, w, h, title, drawFn)
-    HkReg({Ctrl: pic})
-
-    return pic
+    return (Cfg.AltFunctions && Cfg.Hotkeys[id].On) ? true : false
 }
 
 OpenHotkeys(*)
@@ -514,89 +546,32 @@ OpenHotkeys(*)
     ApplyWindowIcon(g.Hwnd)
 
     L := HkLayout()
-    HKS := {Rows: Map(), Corners: Map(), Pages: [[], []], Col: 1, Gui: g}
+    HKS := {Rows: Map(), Gui: g}
 
-    tabs := UISegmented(g, 20, 16, 400, 34, [Tx("HK_CardProg"), Tx("UI_AltFunctions")], 1, HotkeyShowPage)
-    HKS.Tabs := tabs
-
-    ;--- page 1: shortcuts of the programs ------------------------------------------------------
-    HKS.Col := 1
-    HkCard(g, 20, L.Top, 540, L.H1, Tx("HK_CardProg"), DrawHotkeyCardLeft)
+    ; left card: shortcuts of the programs (with on/off switches)
+    UI.MakeCard(g, 20, L.Top, 540, L.H, Tx("HK_CardProg"), DrawHotkeyCardLeft)
     AddHotkeyRows(g, HotkeyRowsLeft(), 20)
 
-    ;--- page 2, left card: move / resize / transparency -----------------------------------------
-    HKS.Col := 2
-    HKS.CardA := HkCard(g, 20, L.Top, 540, L.H2, Tx("HK_CardMove"), DrawAltCardA)
+    ; right card: the keys of the Alt functions
+    HKS.CardR := UI.MakeCard(g, 580, L.Top, 540, L.H, Tx("HK_CardAlt"), DrawHotkeyCardRight)
+    HKS.OpenBtn := UIButton(g, 580 + 20, L.Top + L.OpenBtn, 260, 30, Tx("UI_AltFunctions") "…", OpenAltWindow, "ghost")
 
-    ; master switch: the same switch as in the main window
-    HKS.Master := HkReg(UIToggle(g, 20 + 456, L.Top + L.Master + 8, Cfg.AltFunctions, HotkeyMasterToggled))
-
-    AddAltRow(g, "altdrag", L.Drag, 20)
-    HKS.Raise := HkReg(UIToggle(g, 20 + 392, L.Top + L.Raise + 2, Cfg.AltDragRaise, HotkeyRaiseToggled))
-
-    AddAltRow(g, "altwheel", L.Wheel, 20)
-    HKS.Slider := HkReg(UISlider(g, 20 + 252, L.Top + L.Step, 272, 2, 20, Cfg.AltWheelStep, HotkeyWheelStep
-        , (v) => Round(v) " %", UI.CARD, 54))
-    HKS.Anchor := HkReg(UISegmented(g, 20 + 252, L.Top + L.Anchor, 272, 30, [Tx("TopLeft"), Tx("Center")]
-        , (Cfg.AltWheelAnchor = "TOPLEFT") ? 1 : 2, HotkeyWheelAnchor))
-    HKS.GlobalPos := HkReg(UIToggle(g, 20 + 392, L.Top + L.GlobalPos + 4, Cfg.AltWheelGlobalPos, HotkeyGlobalPosToggled))
-
-    AddAltRow(g, "alttrans", L.Trans, 20)
-    HKS.TransSlider := HkReg(UISlider(g, 20 + 252, L.Top + L.TransStep, 272, 1, 20, Cfg.AltTransStep, HotkeyTransStep
-        , (v) => Round(v) " %", UI.CARD, 54))
-
-    ;--- page 2, right card: snapping / maximize / exceptions ------------------------------------
-    HKS.CardB := HkCard(g, 580, L.Top, 540, L.H2, Tx("HK_CardSnap"), DrawAltCardB)
-
-    for i, id in ["snapup", "snapdown", "snapleft", "snapright"]
-        AddSnapRow(g, id, L.Snap0 + (i - 1) * 38, 580)
-
-    for i, id in AltCornerIds()
-        HKS.Corners[id] := HkReg(UIToggle(g, 580 + 436, L.Top + L.Snap0 + (i - 1) * 38 + 4, Cfg.Hotkeys[id].On
-            , HotkeyCornerToggled.Bind(id)))
-
-    HKS.KeepRatio := HkReg(UIToggle(g, 580 + 392, L.Top + L.KeepRatio + 4, Cfg.AltSnapKeepRatio, HotkeyKeepRatioToggled))
-
-    AddAltRow(g, "altmax", L.Max, 580)
-    AddAltRow(g, "altexclude", L.Exclude, 580)
-    HKS.ExBtn := HkReg(UIButton(g, 580 + 20, L.Top + L.ExBtn, 500, 32, Tx("HK_Exceptions"), OpenAltExceptions, "ghost"))
-
-    ; gray out the parts that are switched off
-    HotkeyApplyAltState()
-
-    HotkeyShowPage(1, true)
-}
-
-; Shows page 1 (programs) or 2 (Alt functions) and fits the window to it
-HotkeyShowPage(idx, first := false)
-{
-    global HKS
-
-    if !IsObject(HKS)
-        return
-
-    L := HkLayout()
-    HKS.Col := idx
-
-    for i, page in HKS.Pages
+    for i, item in AltShortcutRows()
     {
-        for obj in page
-        {
-            try
-                obj.Ctrl.Visible := (i = idx)
-        }
+        id := item[1]
+        y := L.Top + L.Rows0 + (i - 1) * L.Pitch
+
+        row := {Id: id}
+        row.KeyBtn := UIButton(g, 580 + 252, y, 132, 30, HotkeyLabel(id), HotkeyRebind.Bind(id), "ghost")
+        row.ResetBtn := UIButton(g, 580 + 446, y, 78, 30, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost")
+        HKS.Rows[id] := row
     }
 
-    w := (idx = 1) ? 580 : 1140
-    h := L.Top + ((idx = 1) ? L.H1 : L.H2) + 20
-
-    if first
-        HKS.Gui.Show("Center w" UI.S(w) " h" UI.S(h))
-    else
-        HKS.Gui.Show("w" UI.S(w) " h" UI.S(h))
+    ; the left rows are in the same map (different ids)
+    g.Show("Center w" UI.S(1140) " h" UI.S(L.Top + L.H + 20))
 }
 
-; One row per shortcut (page 1): key button, on/off switch, reset button
+; One row per shortcut (left card): key button, on/off switch, reset button
 AddHotkeyRows(g, items, cardX)
 {
     global Cfg, HKS
@@ -610,43 +585,11 @@ AddHotkeyRows(g, items, cardX)
         hk := Cfg.Hotkeys[id]
 
         row := {Id: id}
-        row.KeyBtn := HkReg(UIButton(g, cardX + 252, y, 132, 32, HotkeyText(hk.Key), HotkeyRebind.Bind(id), "ghost"))
-        row.Tgl := HkReg(UIToggle(g, cardX + 392, y + 4, hk.On, HotkeyToggled.Bind(id)))
-        row.ResetBtn := HkReg(UIButton(g, cardX + 446, y, 78, 32, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost"))
+        row.KeyBtn := UIButton(g, cardX + 252, y, 132, 32, HotkeyLabel(id), HotkeyRebind.Bind(id), "ghost")
+        row.Tgl := UIToggle(g, cardX + 392, y + 4, hk.On, HotkeyToggled.Bind(id))
+        row.ResetBtn := UIButton(g, cardX + 446, y, 78, 32, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost")
         HKS.Rows[id] := row
     }
-}
-
-; A row of a card of page 2 with a label on the left
-AddAltRow(g, id, localY, cardX)
-{
-    global Cfg, HKS
-
-    L := HkLayout()
-    y := L.Top + localY
-    hk := Cfg.Hotkeys[id]
-
-    row := {Id: id}
-    row.KeyBtn := HkReg(UIButton(g, cardX + 252, y, 132, 32, HotkeyText(hk.Key), HotkeyRebind.Bind(id), "ghost"))
-    row.Tgl := HkReg(UIToggle(g, cardX + 392, y + 4, hk.On, HotkeyToggled.Bind(id)))
-    row.ResetBtn := HkReg(UIButton(g, cardX + 446, y, 78, 32, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost"))
-    HKS.Rows[id] := row
-}
-
-; Compact row of the snap halves (no label: the key shows the arrow)
-AddSnapRow(g, id, localY, cardX)
-{
-    global Cfg, HKS
-
-    L := HkLayout()
-    y := L.Top + localY
-    hk := Cfg.Hotkeys[id]
-
-    row := {Id: id}
-    row.KeyBtn := HkReg(UIButton(g, cardX + 20, y, 126, 32, HotkeyText(hk.Key), HotkeyRebind.Bind(id), "ghost"))
-    row.Tgl := HkReg(UIToggle(g, cardX + 154, y + 4, hk.On, HotkeyToggled.Bind(id)))
-    row.ResetBtn := HkReg(UIButton(g, cardX + 206, y, 44, 32, "↺", HotkeyReset.Bind(id), "ghost"))
-    HKS.Rows[id] := row
 }
 
 DrawHotkeyCardLeft(cv)
@@ -659,54 +602,23 @@ DrawHotkeyCardLeft(cv)
     cv.Text(Tx("HK_Hint"), 20, 58 + items.Length * 38 + 4, 500, 36, UI.MUTED, 11.5, false, 0, true)
 }
 
-; Left card of page 2: the texts of switched-off parts are gray
-DrawAltCardA(cv)
+; Right card: labels dimmed (and marked "off") for functions that are switched off
+DrawHotkeyCardRight(cv)
 {
     L := HkLayout()
-    st := AltAreaState()
 
-    tc := st.Master ? UI.TEXT : UI.MUTED          ; whole Alt area
-    dc := st.Drag ? UI.TEXT : UI.MUTED            ; setting of the move
-    wc := st.Wheel ? UI.TEXT : UI.MUTED           ; settings of the wheel resize
-    rc := st.Trans ? UI.TEXT : UI.MUTED           ; setting of the transparency
+    cv.Text(Tx("HK_AltHint"), 20, L.Hint, 500, 40, UI.MUTED, 11.5, false, 0, true)
 
-    ; master switch banner (the same switch as in the main window)
-    cv.RRect(16, L.Master, 508, 40, 10, UI.FIELD)
-    cv.Text(Tx("UI_AltFunctions"), 32, L.Master + 9, 400, 22, UI.TEXT, 15, true)
+    for i, item in AltShortcutRows()
+    {
+        y := L.Rows0 + (i - 1) * L.Pitch
+        on := AltShortcutOn(item[1])
 
-    cv.Text(Tx("HK_SecMove"), 20, L.SecMove, 500, 20, UI.MUTED, 12, true)
-    cv.Text(Tx("HK_AltDrag"), 20, L.Drag, 225, 32, tc, 13)
-    cv.Text(Tx("HK_AltRaise"), 40, L.Raise, 340, 28, dc, 11.5, false, 0, true)
-    cv.Text(Tx("HK_AltWheel"), 20, L.Wheel, 225, 32, tc, 13)
-    cv.Text(Tx("HK_WheelStep"), 40, L.Step, 205, 30, wc, 12.5)
-    cv.Text(Tx("HK_WheelAnchor"), 40, L.Anchor, 205, 30, wc, 12.5)
-    cv.Text(Tx("HK_WheelGlobalPos"), 40, L.GlobalPos, 340, 32, wc, 11.5, false, 0, true)
+        cv.Text(HotkeyRowLabel(item), 20, y, 225, 30, on ? UI.TEXT : UI.MUTED, 13)
 
-    cv.Text(Tx("HK_SecTrans"), 20, L.SecTrans, 500, 20, UI.MUTED, 12, true)
-    cv.Text(Tx("HK_AltTrans"), 20, L.Trans, 225, 32, tc, 13)
-    cv.Text(Tx("HK_TransStep"), 40, L.TransStep, 205, 30, rc, 12.5)
-}
-
-; Right card of page 2
-DrawAltCardB(cv)
-{
-    L := HkLayout()
-    st := AltAreaState()
-
-    tc := st.Master ? UI.TEXT : UI.MUTED
-    sc := st.Snap ? UI.TEXT : UI.MUTED
-
-    cv.Text(Tx("HK_SecSnap"), 20, L.SecSnap, 500, 20, UI.MUTED, 12, true)
-    cv.Text(Tx("HK_SnapHalves"), 20, L.Cols, 240, 18, UI.MUTED, 11.5)
-    cv.Text(Tx("HK_SnapCorners"), 276, L.Cols, 244, 18, UI.MUTED, 11.5)
-
-    for i, id in AltCornerIds()
-        cv.Text(AltCornerText(id), 276, L.Snap0 + (i - 1) * 38, 150, 32, tc, 13)
-
-    cv.Text(Tx("HK_SnapKeepRatio"), 20, L.KeepRatio, 360, 32, sc, 11.5, false, 0, true)
-
-    cv.Text(Tx("HK_AltMax"), 20, L.Max, 225, 32, tc, 13)
-    cv.Text(Tx("HK_AltExclude"), 20, L.Exclude, 225, 32, tc, 13)
+        if !on
+            cv.Text(Tx("HK_StateOff"), 392, y, 50, 30, UI.MUTED, 11.5)
+    }
 }
 
 ; Text of the keys of a corner. It follows the keys of its two arrows: "Alt + ↑ + ←"
@@ -721,7 +633,8 @@ AltCornerText(id)
     return HotkeyText(Cfg.Hotkeys[p[1]].Key) " + " HotkeyBaseText(HotkeyBaseKey(Cfg.Hotkeys[p[2]].Key))
 }
 
-HotkeyRedrawRight()
+; Redraws the right card of the Hotkeys window (state of the Alt functions, texts of corner keys)
+HkRedrawRight()
 {
     global HKS
 
@@ -729,148 +642,72 @@ HotkeyRedrawRight()
         return
 
     L := HkLayout()
-    UI.RedrawCard(HKS.CardA, 540, L.H2, Tx("HK_CardMove"), DrawAltCardA)
-    UI.RedrawCard(HKS.CardB, 540, L.H2, Tx("HK_CardSnap"), DrawAltCardB)
+    UI.RedrawCard(HKS.CardR, 540, L.H, Tx("HK_CardAlt"), DrawHotkeyCardRight)
 }
 
-; Enables / grays out the Alt area according to the switches, and shows the state of the master
-; switch (it is the same switch as in the main window)
+; The state of the Alt functions changed: both windows show it
 HotkeyApplyAltState()
 {
-    global HKS
-
-    if !IsObject(HKS)
-        return
-
-    st := AltAreaState()
-
-    HKS.Master.Set(st.Master, false, false)
-
-    ; the whole area depends on the master switch
-    for id in AltRowIds()
-    {
-        if !HKS.Rows.Has(id)
-            continue
-
-        row := HKS.Rows[id]
-        row.KeyBtn.SetEnabled(st.Master)
-        row.Tgl.SetEnabled(st.Master)
-        row.ResetBtn.SetEnabled(st.Master)
-    }
-
-    for id, tgl in HKS.Corners
-        tgl.SetEnabled(st.Master)
-
-    HKS.ExBtn.SetEnabled(st.Master)
-
-    ; the settings of a function also depend on its own switch
-    HKS.Raise.SetEnabled(st.Drag)
-    HKS.Slider.SetEnabled(st.Wheel)
-    HKS.Anchor.SetEnabled(st.Wheel)
-    HKS.GlobalPos.SetEnabled(st.Wheel)
-    HKS.TransSlider.SetEnabled(st.Trans)
-    HKS.KeepRatio.SetEnabled(st.Snap)
-
-    HotkeyRedrawRight()
+    AltWinApplyState()
+    HkRedrawRight()
 }
 
-HotkeyMasterToggled(value)
+; All the rows (in the Hotkeys window and in the Alt window) that belong to a shortcut
+HotkeyRowObjects(id)
 {
-    SetAltFunctions(value)
-}
+    global HKS, AWS
 
-HotkeyRaiseToggled(value)
-{
-    global Cfg
+    list := []
 
-    Cfg.AltDragRaise := value ? true : false
-    QueueSave()
-}
+    if (IsObject(HKS) && HKS.Rows.Has(id))
+        list.Push(HKS.Rows[id])
 
-HotkeyCornerToggled(id, value)
-{
-    global Cfg
+    if (IsObject(AWS) && AWS.Rows.Has(id))
+        list.Push(AWS.Rows[id])
 
-    Cfg.Hotkeys[id].On := value ? true : false
-    QueueSave()
-    HotkeyApplyAltState()
-}
-
-HotkeyGlobalPosToggled(value)
-{
-    global Cfg
-
-    Cfg.AltWheelGlobalPos := value ? true : false
-    QueueSave()
-}
-
-HotkeyKeepRatioToggled(value)
-{
-    global Cfg
-
-    Cfg.AltSnapKeepRatio := value ? true : false
-    QueueSave()
-}
-
-HotkeyWheelStep(v)
-{
-    global Cfg
-
-    Cfg.AltWheelStep := Round(v)
-    QueueSave()
-}
-
-HotkeyTransStep(v)
-{
-    global Cfg
-
-    Cfg.AltTransStep := Round(v)
-    QueueSave()
-}
-
-HotkeyWheelAnchor(idx)
-{
-    global Cfg
-
-    Cfg.AltWheelAnchor := (idx = 1) ? "TOPLEFT" : "CENTER"
-    QueueSave()
+    return list
 }
 
 ; Shows the stored shortcut of a row again
 HotkeyRefreshRow(id)
 {
-    global HKS, Cfg
+    global Cfg
 
-    if !IsObject(HKS)
-        return
+    for row in HotkeyRowObjects(id)
+    {
+        row.KeyBtn.SetLabel(HotkeyLabel(id))
 
-    if !HKS.Rows.Has(id)
-        return
-
-    row := HKS.Rows[id]
-    row.KeyBtn.SetLabel(HotkeyText(Cfg.Hotkeys[id].Key))
-    row.Tgl.Set(Cfg.Hotkeys[id].On, false, false)
+        if row.HasOwnProp("Tgl")
+            row.Tgl.Set(Cfg.Hotkeys[id].On, false, false)
+    }
 
     ; the corners show the keys of their arrows
     if (SubStr(id, 1, 4) = "snap")
-        HotkeyRedrawRight()
+    {
+        AltWinRedraw()
+        HkRedrawRight()
+    }
 }
 
 HotkeyRebind(id, *)
 {
-    global HKS
+    rows := HotkeyRowObjects(id)
 
-    if !IsObject(HKS)
+    if (rows.Length = 0)
         return
 
     if IsMouseHotkey(id)
     {
-        HKS.Rows[id].KeyBtn.SetLabel(Tx("HK_PressMod"))
+        for row in rows
+            row.KeyBtn.SetLabel(Tx("HK_PressMod"))
+
         StartModifierCapture(ModifierCaptured.Bind(id))
         return
     }
 
-    HKS.Rows[id].KeyBtn.SetLabel(Tx("HK_Press"))
+    for row in rows
+        row.KeyBtn.SetLabel(Tx("HK_Press"))
+
     StartHotkeyCapture(HotkeyCaptured.Bind(id))
 }
 
@@ -886,7 +723,7 @@ ModifierCaptured(id, mods)
         return
     }
 
-    HotkeyCaptured(id, mods (id = "altdrag" ? "LButton" : "WheelUp"))
+    HotkeyCaptured(id, mods ((id = "altdrag" || id = "altdragalt") ? "LButton" : "WheelUp"))
 }
 
 HotkeyCaptured(id, key)
@@ -918,7 +755,7 @@ HotkeyToggled(id, value)
     QueueSave()
     RegisterHotkeys()
 
-    ; the wheel / snap settings gray out together with their switches
+    ; the settings of a function gray out together with its switch
     if IsAltId(id)
         HotkeyApplyAltState()
 }
