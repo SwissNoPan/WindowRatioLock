@@ -111,7 +111,7 @@ RatioActive(hwnd, prog)
 {
     global Cfg
 
-    return (prog && prog.Enabled && !Cfg.Paused && WindowEligible(hwnd, prog)) ? true : false
+    return (prog && !prog.NoRatio && prog.Enabled && !Cfg.Paused && WindowEligible(hwnd, prog)) ? true : false
 }
 
 ; First open window of a configured program (0 if none)
@@ -335,6 +335,19 @@ SnapCellOf(hwnd)
 SnapByWindows(hwnd, prog, cell, pre)
 {
     global Engine, Cfg
+
+    ; a window without aspect ratio (only watched): the dock just goes on with the size from before
+    if prog.NoRatio
+    {
+        r := WinRect(hwnd)
+
+        if !r
+            return false
+
+        Engine.Snap[hwnd] := {X: r.X, Y: r.Y, W: r.W, H: r.H, PreW: pre.W, PreH: pre.H, T: A_TickCount}
+
+        return true
+    }
 
     if !RatioActive(hwnd, prog)
         return false
@@ -1128,6 +1141,10 @@ HandleMoveSizeEnd(hwnd, prog)
     if Engine.Snap.Has(hwnd)
         Engine.Snap.Delete(hwnd)
 
+    ; a watched window without aspect ratio has nothing more to do
+    if prog.NoRatio
+        return
+
     dW := Abs(e.W - s.W)
     dH := Abs(e.H - s.H)
 
@@ -1335,6 +1352,10 @@ LiveDragStart(hwnd, prog, s)
         LiveMoveUnsnap(hwnd, prog)
         return
     }
+
+    ; a watched window without aspect ratio: no live resizing
+    if prog.NoRatio
+        return
 
     ; only resizing at an edge/corner (10 left ... 17 bottom right); moving is left untouched
     if (hit < 10 || hit > 17)
@@ -1717,7 +1738,20 @@ WinEventProc(hook, event, hwnd, idObject, idChild, thread, time)
     prog := ProgramForProcess(hwnd, name)
 
     if !prog
-        return
+    {
+        ; A window that was docked with the Alt + arrow keys is watched too (no aspect ratio): taken away
+        ; again it gets its size from before docking back
+        if !Engine.Snap.Has(hwnd)
+            return
+
+        if (event = 0x000A && !SnapMatchesRect(hwnd, WinRect(hwnd)))
+        {
+            Engine.Snap.Delete(hwnd)
+            return
+        }
+
+        prog := PlainProgGet()
+    }
 
     if (event = 0x000A)                 ; EVENT_SYSTEM_MOVESIZESTART
     {
@@ -1732,6 +1766,10 @@ WinEventProc(hook, event, hwnd, idObject, idChild, thread, time)
             if Engine.Snap.Has(hwnd)
                 Engine.Snap[hwnd].Touched := true
 
+            ; a window with a captured mouse: the mouse is free while the window is moved (or the move is stopped)
+            if MouseCapIs(hwnd)
+                MouseCapDragStart(hwnd, r)
+
             if (prog.LiveResize && prog.Enabled && !Cfg.Paused)
                 SetTimer(LiveDragStart.Bind(hwnd, prog, r), -1)
         }
@@ -1741,6 +1779,9 @@ WinEventProc(hook, event, hwnd, idObject, idChild, thread, time)
 
     if (event = 0x000B)                 ; EVENT_SYSTEM_MOVESIZEEND
     {
+        if MouseCapIs(hwnd)
+            SetTimer(MouseCapDragEnd, -80)
+
         ; If we ended the target program's sizing loop, this is only the confirmation
         own := Engine.Own
 
