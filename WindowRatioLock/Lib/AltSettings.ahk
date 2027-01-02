@@ -15,9 +15,10 @@ global AWS := 0
 ; Positions (card-local) of the elements of the two cards
 AltL()
 {
-    return {Top: 20, H: 494
-        , Master: 46, SecMove: 96, Drag: 116, Raise: 152, DragAlt: 180, Wheel: 218, Step: 254, Edge: 286
-        , Anchor: 318, GlobalPos: 350, SecTrans: 394, Trans: 414, TransStep: 450
+    return {Top: 20, H: 550
+        , Master: 46, SecMove: 96, Drag: 116, Raise: 152, DragAlt: 180, Div1: 228, SecResize: 238
+        , Wheel: 260, Step: 296, Edge: 328, Anchor: 360, GlobalPos: 392, Div2: 438, SecTrans: 448
+        , Trans: 470, TransStep: 506
         , SecSnap: 46, Cols: 70, Snap0: 90, KeepRatio: 246, Max: 290, Exclude: 328, ExBtn: 370}
 }
 
@@ -165,16 +166,22 @@ DrawAltCardA(cv)
     cv.RRect(16, L.Master, 508, 40, 10, UI.FIELD)
     cv.Text(Tx("UI_AltFunctions"), 32, L.Master + 9, 400, 22, UI.TEXT, 15, true)
 
+    ; --- move ---
     cv.Text(Tx("HK_SecMove"), 20, L.SecMove, 500, 20, UI.MUTED, 12, true)
     cv.Text(Tx("HK_AltDrag"), 20, L.Drag, 225, 32, tc, 13)
     cv.Text(Tx("HK_AltRaise"), 40, L.Raise, 340, 28, dc, 11.5, false, 0, true)
-    cv.Text(Tx("HK_AltDragAlt"), 20, L.DragAlt, 225, 32, tc, 12.5, false, 0, true)
+    cv.Text(Tx("HK_AltDragAlt"), 20, L.DragAlt, 225, 32, dc, 12.5, false, 0, true)
+
+    ; --- resize (separated from the move) ---
+    cv.RRect(20, L.Div1, 500, 1, 0.5, UI.BORDER)
+    cv.Text(Tx("HK_SecResize"), 20, L.SecResize, 500, 20, UI.MUTED, 12, true)
     cv.Text(Tx("HK_AltWheel"), 20, L.Wheel, 225, 32, tc, 13)
     cv.Text(Tx("HK_WheelStep"), 40, L.Step, 205, 30, wc, 12.5)
     cv.Text(Tx("HK_WheelEdge"), 40, L.Edge, 205, 30, wc, 12.5)
     cv.Text(Tx("HK_WheelAnchor"), 40, L.Anchor, 205, 30, wc, 12.5)
     cv.Text(Tx("HK_WheelGlobalPos"), 40, L.GlobalPos, 340, 32, wc, 11.5, false, 0, true)
 
+    cv.RRect(20, L.Div2, 500, 1, 0.5, UI.BORDER)
     cv.Text(Tx("HK_SecTrans"), 20, L.SecTrans, 500, 20, UI.MUTED, 12, true)
     cv.Text(Tx("HK_AltTrans"), 20, L.Trans, 225, 32, tc, 13)
     cv.Text(Tx("HK_TransStep"), 40, L.TransStep, 205, 30, rc, 12.5)
@@ -223,12 +230,14 @@ AltWinApplyState()
 
     AWS.Master.Set(st.Master, false, false)
 
-    ; the whole area depends on the master switch
+    ; the whole area depends on the master switch ("Alt + Shift + drag" also on "Alt + drag")
     for id, row in AWS.Rows
     {
-        row.KeyBtn.SetEnabled(st.Master)
-        row.Tgl.SetEnabled(st.Master)
-        row.ResetBtn.SetEnabled(st.Master)
+        en := (id = "altdragalt") ? st.Drag : st.Master
+
+        row.KeyBtn.SetEnabled(en)
+        row.Tgl.SetEnabled(en)
+        row.ResetBtn.SetEnabled(en)
     }
 
     AWS.ExBtn.SetEnabled(st.Master)
@@ -243,6 +252,23 @@ AltWinApplyState()
     AWS.KeepRatio.SetEnabled(st.Snap)
 
     AltWinRedraw()
+}
+
+; Shows the stored values in the controls again (after a "Default" button put settings back)
+AltWinSyncControls()
+{
+    global AWS, Cfg
+
+    if !IsObject(AWS)
+        return
+
+    AWS.Raise.Set(Cfg.AltDragRaise, false, false)
+    AWS.Slider.Set(Cfg.AltWheelStep)
+    AWS.Edge.Set((Cfg.AltWheelEdge = "STOP") ? 1 : (Cfg.AltWheelEdge = "BEYOND") ? 3 : 2, false)
+    AWS.Anchor.Set((Cfg.AltWheelAnchor = "TOPLEFT") ? 1 : 2, false)
+    AWS.GlobalPos.Set(Cfg.AltWheelGlobalPos, false, false)
+    AWS.TransSlider.Set(Cfg.AltTransStep)
+    AWS.KeepRatio.Set(Cfg.AltSnapKeepRatio, false, false)
 }
 
 HotkeyMasterToggled(value)
