@@ -3,7 +3,7 @@
 #Warn All, Off
 
 ;==============================================================================
-; WindowRatioLock V.2.2
+; WindowRatioLock V.3.0
 ; Keeps the aspect ratio of windows (or of their content area) constant.
 ;
 ; Default shortcuts (all can be switched off or rebound in the Hotkeys window):
