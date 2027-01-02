@@ -1047,9 +1047,56 @@ MouseCapInset(hwnd)
     return Round(8 * dpi / 96)
 }
 
-MouseCapTick()
+; Is the mouse captured in this window?
+MouseCapIs(hwnd)
+{
+    global MouseCap
+
+    return (MouseCap.Hwnd && MouseCap.Hwnd = hwnd) ? true : false
+}
+
+; The window is being moved by hand. Allowed: the mouse is free meanwhile (the move loop needs it).
+; Not allowed: the move loop is stopped and the window goes back.
+MouseCapDragStart(hwnd, r)
 {
     global MouseCap, Cfg
+
+    if Cfg.MouseCapMove
+    {
+        DllCall("ClipCursor", "Ptr", 0)
+        MouseCap.Rect := ""
+    }
+    else
+        MouseCapBlockMove(hwnd, r)      ; sofort cancelln (kein Timer -> kein Nachziehen des Fensters)
+}
+
+MouseCapBlockMove(hwnd, r)
+{
+    SendMsgTimeout(hwnd, 0x1F)          ; WM_CANCELMODE: ends the move loop (synchronous)
+
+    cur := WinRect(hwnd)
+
+    if (cur && r && (cur.X != r.X || cur.Y != r.Y))
+    {
+        ; SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+        DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0, "Int", r.X, "Int", r.Y, "Int", 0, "Int", 0, "UInt", 0x0215)
+    }
+
+    MouseCapApply()
+}
+
+; After the move: the mouse is captured again
+MouseCapDragEnd()
+{
+    global MouseCap
+
+    if MouseCap.Hwnd
+        MouseCapApply()
+}
+
+MouseCapTick()
+{
+    global MouseCap, Cfg, Engine
 
     hwnd := MouseCap.Hwnd
 
@@ -1061,6 +1108,10 @@ MouseCapTick()
 
     ; the manual crop tool uses the mouse area itself
     if Cfg.Selecting
+        return
+
+    ; the window is being moved: the mouse stays free until it is dropped
+    if (Cfg.MouseCapMove && Engine.Drag.Has(hwnd) && GetKeyState("LButton", "P"))
         return
 
     mm := 0
