@@ -62,7 +62,7 @@ After launching, WindowRatioLock will appear in the Windows system tray.
 
 * **Double-click** the tray icon to open the **Settings** window.
 * **Right-click** the tray icon to open the context menu and optionally enable **Start with Windows**.
-* * Add the applications you want to manage and configure the desired aspect ratio and resize mode for each one.
+* Add the applications you want to manage and configure the desired aspect ratio and resize mode for each one.
 * The system-wide **Alt functions** and **Hotkeys** are off by default — enable them in the GUI.
 
 > [!TIP]
