@@ -66,6 +66,116 @@ RatioGcd(a, b)
     return a
 }
 
+;--- Ratio input: two number fields (like in the main window) and a list of standard ratios -------
+
+; Puts the input at x, y of window g. onChange(w, h) is called when a complete ratio was typed or picked
+; (0, 0 = the fields were emptied / "like program" was picked). sameText: first entry of the list that
+; means "no own ratio" (optional).
+RatioInput(g, x, y, w0, h0, onChange, sameText := "")
+{
+    ri := {Busy: false, OnChange: onChange, Same: (sameText != "")}
+    opt := " Number Limit3 Center -E0x200 Background" UI.Hex(UI.FIELD) " c" UI.Hex(UI.TEXT)
+
+    ri.EdW := g.AddEdit(UI.Pos(x, y, 46, 28) opt, w0 > 0 ? w0 : "")
+    ri.Sep := g.AddText(UI.Pos(x + 48, y + 3, 12, 24) " Center BackgroundTrans c" UI.Hex(UI.TEXT), ":")
+    ri.EdH := g.AddEdit(UI.Pos(x + 62, y, 46, 28) opt, h0 > 0 ? h0 : "")
+
+    items := []
+
+    if ri.Same
+        items.Push(sameText)
+
+    for preset in RatioPresets
+        items.Push(preset)
+
+    ri.Ddl := g.AddDropDownList(UI.Pos(x + 116, y, 100), items)
+
+    if (UI.Mode = "DARK")
+        UI.DarkTheme(ri.Ddl.Hwnd, "DarkMode_CFD")
+
+    RatioInputSelect(ri, w0, h0)
+
+    ri.EdW.OnEvent("Change", RatioInputEdit.Bind(ri))
+    ri.EdH.OnEvent("Change", RatioInputEdit.Bind(ri))
+    ri.Ddl.OnEvent("Change", RatioInputPick.Bind(ri))
+
+    return ri
+}
+
+; Shows the matching standard ratio in the list (or nothing / "like program")
+RatioInputSelect(ri, w, h)
+{
+    sel := 0
+
+    if (w > 0 && h > 0)
+    {
+        for i, p in RatioPresets
+        {
+            if (p = w ":" h)
+                sel := i + (ri.Same ? 1 : 0)
+        }
+    }
+    else if ri.Same
+        sel := 1
+
+    ri.Busy := true
+    ri.Ddl.Choose(sel)
+    ri.Busy := false
+}
+
+RatioInputEdit(ri, *)
+{
+    if ri.Busy
+        return
+
+    w := ToInt(ri.EdW.Value, 0)
+    h := ToInt(ri.EdH.Value, 0)
+
+    RatioInputSelect(ri, w, h)
+
+    if (w > 0 && h > 0)
+        (ri.OnChange)(w, h)
+    else if (ri.EdW.Value = "" && ri.EdH.Value = "")
+        (ri.OnChange)(0, 0)
+}
+
+RatioInputPick(ri, *)
+{
+    if ri.Busy
+        return
+
+    idx := ri.Ddl.Value
+
+    if !idx
+        return
+
+    if (ri.Same && idx = 1)
+    {
+        ri.Busy := true
+        ri.EdW.Value := ""
+        ri.EdH.Value := ""
+        ri.Busy := false
+        (ri.OnChange)(0, 0)
+        return
+    }
+
+    p := StrSplit(RatioPresets[idx - (ri.Same ? 1 : 0)], ":")
+
+    ri.Busy := true
+    ri.EdW.Value := p[1]
+    ri.EdH.Value := p[2]
+    ri.Busy := false
+
+    (ri.OnChange)(ToInt(p[1]), ToInt(p[2]))
+}
+
+RatioInputEnable(ri, on)
+{
+    ri.EdW.Enabled := on
+    ri.EdH.Enabled := on
+    ri.Ddl.Enabled := on
+}
+
 OpenGlobalWindow(*)
 {
     global GlobalGui, GWS, Cfg
@@ -101,17 +211,7 @@ OpenGlobalWindow(*)
     GWS.Card1 := UI.MakeCard(g, 20, 20, 560, 214, Tx("UI_GlobalRatio"), DrawGlobalCard1)
     GWS.OnTgl := UIToggle(g, 20 + 560 - 76, 20 + 12, Cfg.GlobalOn, GlobalOnToggled)
 
-    items := []
-
-    for preset in RatioPresets
-        items.Push(preset)
-
-    GWS.Combo := g.AddComboBox(UI.Pos(20 + 200, 20 + 100, 150), items)
-    GWS.Combo.Text := Cfg.GlobalRatioW ":" Cfg.GlobalRatioH
-    GWS.Combo.OnEvent("Change", GlobalRatioChanged)
-
-    if dark
-        UI.DarkTheme(GWS.Combo.Hwnd, "DarkMode_CFD")
+    GWS.RI := RatioInput(g, 20 + 200, 20 + 100, Cfg.GlobalRatioW, Cfg.GlobalRatioH, GlobalRatioSet)
 
     GWS.Pos := UISegmented(g, 20 + 200, 20 + 150, 340, 32, [Tx("TopLeft"), Tx("Center")]
         , (Cfg.GlobalPos = "TOPLEFT") ? 1 : 2, GlobalPosChanged)
@@ -155,7 +255,7 @@ GlobalApplyState()
 
     on := Cfg.GlobalOn ? true : false
 
-    GWS.Combo.Enabled := on
+    RatioInputEnable(GWS.RI, on)
     GWS.Pos.SetEnabled(on)
 
     UI.RedrawCard(GWS.Card1, 560, 214, Tx("UI_GlobalRatio"), DrawGlobalCard1)
@@ -174,17 +274,15 @@ GlobalOnToggled(value)
     SetTimer(ScanWindows, -80)
 }
 
-GlobalRatioChanged(ctrl, *)
+GlobalRatioSet(w, h)
 {
     global Cfg
 
-    r := ParseRatio(ctrl.Text)
-
-    if !r
+    if (w < 1 || h < 1)
         return
 
-    Cfg.GlobalRatioW := r.W
-    Cfg.GlobalRatioH := r.H
+    Cfg.GlobalRatioW := w
+    Cfg.GlobalRatioH := h
     GlobalProgSync()
     QueueSave()
 }
