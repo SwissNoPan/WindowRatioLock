@@ -258,7 +258,12 @@ AltDragStart(invert)
         ; a window docked with Alt + arrow keys (without keeping its ratio) is taken away: it gets back
         ; the size it had before and the ratio of its program
         if Engine.Snap.Has(root)
-            UnsnapWindow(root, ProgramOfWindow(root), true)
+        {
+            if SnapMatchesRect(root, WinRect(root))
+                UnsnapWindow(root, ProgramOfWindow(root), true)
+            else
+                Engine.Snap.Delete(root)
+        }
 
         rc := Buffer(16, 0)
         DllCall("GetWindowRect", "Ptr", root, "Ptr", rc)
@@ -693,7 +698,16 @@ AltSnapPlace(hwnd, h, v)
     finally
     {
         AltSnapState.Running := false
-        AltSnapState.Pending := 0
+
+        ; A second request can be queued in the gap between the last while-iteration
+        ; and this finally: process it instead of discarding it, otherwise the corner
+        ; adjustment would be lost. The re-entry sees Running = false and runs directly.
+        if IsObject(AltSnapState.Pending)
+        {
+            p := AltSnapState.Pending
+            AltSnapState.Pending := 0
+            AltSnapPlace(p.Hwnd, p.H, p.V)
+        }
     }
 }
 
@@ -729,11 +743,16 @@ AltSnapPlaceNow(hwnd, h, v)
     prog := ProgramOfWindow(hwnd)
     active := (prog && RatioActive(hwnd, prog)) ? true : false
 
+    ; a remembered dock that does not match the window any more (it was changed meanwhile) is forgotten
+    if (Engine.Snap.Has(hwnd) && !SnapMatchesRect(hwnd, wr))
+        Engine.Snap.Delete(hwnd)
+
     ; the size before docking (a window that is already docked keeps the original one)
     pre := Engine.Snap.Has(hwnd) ? {W: Engine.Snap[hwnd].PreW, H: Engine.Snap[hwnd].PreH} : {W: wr.W, H: wr.H}
 
-    if (active && !Cfg.AltSnapKeepRatio)
+    if (!active || !Cfg.AltSnapKeepRatio)
     {
+        ; (A window without aspect ratio is docked the same way and remembered, so it gets its old size back.)
         ; The window fills the area exactly and ignores its ratio. The ratio lock waits until the window
         ; is moved or resized again; then the ratio is corrected and the window gets back (close to) the
         ; size it had before docking.
