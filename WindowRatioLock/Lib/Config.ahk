@@ -10,6 +10,7 @@ global Cfg := {
     AltFunctions: false,     ; master switch of all Alt functions (move / wheel resize / snap), off by default
     AltWheelStep: 5,         ; size change in % per notch of the mouse wheel (Alt + wheel)
     AltDragRaise: true,      ; Alt + drag brings the window to the front (false: moves it without raising it)
+    MouseCapMove: true,      ; a window with a captured mouse may still be moved (the mouse is free while moving)
     AltWheelEdge: "OTHER",   ; Alt + wheel at the screen edge: "STOP" (cannot grow), "OTHER" (grows to the other side),
                              ; "BEYOND" (grows beyond the edge of the screen)
     GlobalOn: false,         ; global aspect ratio lock for every other window (off by default)
@@ -58,6 +59,28 @@ GlobalProgSync()
     GlobalProg.Tolerance := 2
 }
 
+; Stand-in "program" for windows that are only watched because they were docked with the Alt + arrow keys
+; (so they get their size from before docking back when they are taken away). It has no aspect ratio.
+global PlainProg := 0
+
+PlainProgGet()
+{
+    global PlainProg
+
+    if !IsObject(PlainProg)
+    {
+        PlainProg := Program("*plain*")
+        PlainProg.NoRatio := true
+        PlainProg.Enabled := true
+        PlainProg.IgnoreMax := true
+        PlainProg.LiveResize := true
+        PlainProg.AutoCorrect := false
+        PlainProg.ApplyOnStart := false
+    }
+
+    return PlainProg
+}
+
 ; Aspect ratios that can be chosen as favorites / for monitor profiles
 global RatioPresets := ["16:9", "16:10", "4:3", "3:2", "21:9", "32:9", "1:1", "5:4", "9:16", "3:4"]
 
@@ -101,6 +124,7 @@ class Program
         this.LiveResize := true         ; keep the ratio while dragging
         this.Tolerance := 2             ; allowed deviation in 0.01 steps (1-10)
         this.AutoCorrect := true        ; re-apply the ratio when the program changes its own size / layout
+        this.NoRatio := false           ; true: stand-in that only watches docked windows (no aspect ratio at all)
 
         ; Preferred size and position (outer window rectangle): restored by a shortcut and applied
         ; when the program opens a window. The aspect ratio always has priority over it.
@@ -199,7 +223,7 @@ LoadConfig()
         hk.On := (IniRead(f, "Hotkeys", name "On", hk.On ? 1 : 0) = 1)
     }
 
-    ; V.2.2: all Alt functions share one master switch. Older files had only "Alt + drag" (as a
+    ; V.3.0: all Alt functions share one master switch. Older files had only "Alt + drag" (as a
     ; general setting or as the hotkey "altdrag"): that becomes the master switch, and every Alt
     ; function is switched on.
     altMaster := IniRead(f, "General", "AltFunctions", "")
@@ -233,6 +257,7 @@ LoadConfig()
 
     GlobalProgSync()
 
+    Cfg.MouseCapMove := (IniRead(f, "General", "MouseCapMove", 1) = 1)
     Cfg.AltDragRaise := (IniRead(f, "General", "AltDragRaise", 1) = 1)
     Cfg.AltTransStep := Clamp(ToInt(IniRead(f, "General", "AltTransStep", 5), 5), 1, 20)
     Cfg.AutostartTarget := IniRead(f, "General", "AutostartTarget", "")
@@ -346,6 +371,7 @@ SaveConfig()
     IniWrite(Cfg.AltFunctions ? 1 : 0, f, "General", "AltFunctions")
     IniWrite(Cfg.AltWheelStep, f, "General", "AltWheelStep")
     IniWrite(Cfg.AltDragRaise ? 1 : 0, f, "General", "AltDragRaise")
+    IniWrite(Cfg.MouseCapMove ? 1 : 0, f, "General", "MouseCapMove")
     IniWrite(Cfg.AltWheelEdge, f, "General", "AltWheelEdge")
     IniWrite(Cfg.GlobalOn ? 1 : 0, f, "General", "GlobalOn")
     IniWrite(Cfg.GlobalRatioW, f, "General", "GlobalRatioW")
