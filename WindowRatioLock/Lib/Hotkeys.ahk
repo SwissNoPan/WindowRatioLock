@@ -124,6 +124,7 @@ HotkeyRowsLeft()
         ["prefset", "HK_PrefSet"],
         ["prefrestore", "HK_PrefRestore"],
         ["mousecap", "HK_MouseCap"],
+        ["@mousecapmove", "HK_MouseCapMove"],
         ["ratiocycle", "HK_RatioCycle"],
         ["topmost", "HK_Topmost"],
         ["globalexclude", "HK_GlobalExclude"]
@@ -180,6 +181,10 @@ RegisterHotkeys()
 
         ; the Alt functions only work while their master switch is on
         if (IsAltId(id) && !Cfg.AltFunctions)
+            continue
+
+        ; "Alt + Shift + drag" belongs to "Alt + drag": off together with it
+        if (id = "altdragalt" && !Cfg.Hotkeys["altdrag"].On)
             continue
 
         fn := HotkeyHandler(id)
@@ -514,6 +519,9 @@ AltShortcutOn(id)
 {
     global Cfg
 
+    if (id = "altdragalt" && !Cfg.Hotkeys["altdrag"].On)
+        return false
+
     return (Cfg.AltFunctions && Cfg.Hotkeys[id].On) ? true : false
 }
 
@@ -549,8 +557,9 @@ OpenHotkeys(*)
     HKS := {Rows: Map(), Gui: g}
 
     ; left card: shortcuts of the programs (with on/off switches)
-    UI.MakeCard(g, 20, L.Top, 540, L.H, Tx("HK_CardProg"), DrawHotkeyCardLeft)
+    HKS.CardL := UI.MakeCard(g, 20, L.Top, 540, L.H, Tx("HK_CardProg"), DrawHotkeyCardLeft)
     AddHotkeyRows(g, HotkeyRowsLeft(), 20)
+    HkApplyLeftState()
 
     ; right card: the keys of the Alt functions
     HKS.CardR := UI.MakeCard(g, 580, L.Top, 540, L.H, Tx("HK_CardAlt"), DrawHotkeyCardRight)
@@ -571,35 +580,90 @@ OpenHotkeys(*)
     g.Show("Center w" UI.S(1140) " h" UI.S(L.Top + L.H + 20))
 }
 
+; Vertical positions (card-local) of the rows of the left card; rows that start with "@" are small
+; switches below a shortcut (indented)
+LeftRowYs()
+{
+    ys := []
+    y := 58
+
+    for item in HotkeyRowsLeft()
+    {
+        ys.Push(y)
+        y += (SubStr(item[1], 1, 1) = "@") ? 30 : 36
+    }
+
+    ys.Push(y)
+
+    return ys
+}
+
 ; One row per shortcut (left card): key button, on/off switch, reset button
 AddHotkeyRows(g, items, cardX)
 {
     global Cfg, HKS
 
     L := HkLayout()
+    ys := LeftRowYs()
 
     for i, item in items
     {
         id := item[1]
-        y := L.Top + 58 + (i - 1) * 38
+        y := L.Top + ys[i]
+
+        if (SubStr(id, 1, 1) = "@")
+        {
+            ; switch below "capture the mouse": may the window be moved while the mouse is captured?
+            HKS.CapMoveTgl := UIToggle(g, cardX + 392, y + 1, Cfg.MouseCapMove, HotkeyMouseCapMoveToggled)
+            continue
+        }
+
         hk := Cfg.Hotkeys[id]
 
         row := {Id: id}
-        row.KeyBtn := UIButton(g, cardX + 252, y, 132, 32, HotkeyLabel(id), HotkeyRebind.Bind(id), "ghost")
-        row.Tgl := UIToggle(g, cardX + 392, y + 4, hk.On, HotkeyToggled.Bind(id))
-        row.ResetBtn := UIButton(g, cardX + 446, y, 78, 32, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost")
+        row.KeyBtn := UIButton(g, cardX + 252, y, 132, 30, HotkeyLabel(id), HotkeyRebind.Bind(id), "ghost")
+        row.Tgl := UIToggle(g, cardX + 392, y + 3, hk.On, HotkeyToggled.Bind(id))
+        row.ResetBtn := UIButton(g, cardX + 446, y, 78, 30, Tx("HK_Reset"), HotkeyReset.Bind(id), "ghost")
         HKS.Rows[id] := row
     }
 }
 
 DrawHotkeyCardLeft(cv)
 {
+    global Cfg
+
     items := HotkeyRowsLeft()
+    ys := LeftRowYs()
 
     for i, item in items
-        cv.Text(HotkeyRowLabel(item), 20, 58 + (i - 1) * 38, 225, 32, UI.TEXT, 13)
+    {
+        if (SubStr(item[1], 1, 1) = "@")
+            cv.Text(Tx(item[2]), 40, ys[i], 340, 28, Cfg.Hotkeys["mousecap"].On ? UI.TEXT : UI.MUTED, 11.5, false, 0, true)
+        else
+            cv.Text(HotkeyRowLabel(item), 20, ys[i], 225, 30, UI.TEXT, 13)
+    }
 
-    cv.Text(Tx("HK_Hint"), 20, 58 + items.Length * 38 + 4, 500, 36, UI.MUTED, 11.5, false, 0, true)
+    cv.Text(Tx("HK_Hint"), 20, ys[items.Length + 1] + 4, 500, 36, UI.MUTED, 11.5, false, 0, true)
+}
+
+; The switch below "capture the mouse" depends on that shortcut
+HkApplyLeftState()
+{
+    global HKS, Cfg
+
+    if !IsObject(HKS)
+        return
+
+    HKS.CapMoveTgl.SetEnabled(Cfg.Hotkeys["mousecap"].On)
+    UI.RedrawCard(HKS.CardL, 540, HkLayout().H, Tx("HK_CardProg"), DrawHotkeyCardLeft)
+}
+
+HotkeyMouseCapMoveToggled(value)
+{
+    global Cfg
+
+    Cfg.MouseCapMove := value ? true : false
+    QueueSave()
 }
 
 ; Right card: labels dimmed (and marked "off") for functions that are switched off
@@ -758,6 +822,47 @@ HotkeyToggled(id, value)
     ; the settings of a function gray out together with its switch
     if IsAltId(id)
         HotkeyApplyAltState()
+
+    ; settings that belong to the shortcut (other windows show them too)
+    if (id = "mousecap")
+        HkApplyLeftState()
+
+    if (id = "ratiocycle")
+        AdvApplyFavState()
+}
+
+; The "Default" button of a shortcut also puts the settings back that belong to it
+HotkeyResetExtras(id)
+{
+    global Cfg, HKS
+
+    switch id
+    {
+        case "altdrag":
+            Cfg.AltDragRaise := true
+        case "altwheel":
+            Cfg.AltWheelStep := 5
+            Cfg.AltWheelEdge := "OTHER"
+            Cfg.AltWheelAnchor := "CENTER"
+            Cfg.AltWheelGlobalPos := true
+        case "alttrans":
+            Cfg.AltTransStep := 5
+        case "snapup", "snapdown", "snapleft", "snapright", "snaptl", "snaptr", "snapbl", "snapbr":
+            Cfg.AltSnapKeepRatio := true
+        case "mousecap":
+            Cfg.MouseCapMove := true
+        default:
+            return
+    }
+
+    QueueSave()
+    AltWinSyncControls()
+
+    if IsObject(HKS)
+    {
+        try
+            HKS.CapMoveTgl.Set(Cfg.MouseCapMove, false, false)
+    }
 }
 
 HotkeyReset(id, *)
@@ -776,11 +881,18 @@ HotkeyReset(id, *)
     Cfg.Hotkeys[id].Key := defaults[id].Key
     Cfg.Hotkeys[id].On := defaults[id].On
     QueueSave()
+    HotkeyResetExtras(id)
     RegisterHotkeys()
     HotkeyRefreshRow(id)
 
     if IsAltId(id)
         HotkeyApplyAltState()
+
+    if (id = "mousecap")
+        HkApplyLeftState()
+
+    if (id = "ratiocycle")
+        AdvApplyFavState()
 }
 
 CloseHotkeys(*)
