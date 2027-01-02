@@ -4,10 +4,12 @@
 ; Advanced settings of a program (own window, opened by "Advanced..." in the main window).
 ; Hidden on purpose, so the normal settings stay simple:
 ;   - keep the program always in front of other windows
-;   - favorite aspect ratios (the shortcut "switch aspect ratio" cycles through them)
+;   - favorite aspect ratios (the shortcut "switch aspect ratio" cycles through them; the switch of that
+;     shortcut is repeated here, and the favorites are grayed out while it is off)
 ;   - monitor profiles: own aspect ratio / window size per monitor. When a window is moved to another
 ;     monitor, the profile of that monitor is applied. Off by default: then the normal settings of
 ;     the program count on all monitors.
+; Ratios can be typed (two number fields, like in the main window) or picked from a list.
 ;==============================================================================
 
 global AdvGui := 0
@@ -15,7 +17,7 @@ global AdvState := 0
 
 OpenAdvanced(*)
 {
-    global AdvGui, AdvState, Engine
+    global AdvGui, AdvState, Engine, Cfg
 
     prog := SUI_CurrentProgram()
 
@@ -38,32 +40,28 @@ OpenAdvanced(*)
     UI.DarkTitleBar(g.Hwnd, dark)
     ApplyWindowIcon(g.Hwnd)
 
-    st := {Gui: g, Prog: prog, Favs: Map(), Ddl: Map(), SaveBtn: Map(), ClearBtn: Map(), Mons: []}
+    st := {Gui: g, Prog: prog, Favs: Map(), RI: Map(), SaveBtn: Map(), ClearBtn: Map(), Mons: []}
     AdvState := st
     AdvGui := g
 
     ; --- always on top ------------------------------------------------------------------------
-    UI.MakeCard(g, 20, 20, 560, 64, "", DrawAdvCard1)
-    st.TopTgl := UIToggle(g, 20 + 560 - 76, 20 + 20, prog.AlwaysOnTop, AdvTopmost)
+    UI.MakeCard(g, 20, 20, 600, 64, "", DrawAdvCard1)
+    st.TopTgl := UIToggle(g, 20 + 600 - 76, 20 + 20, prog.AlwaysOnTop, AdvTopmost)
 
     ; --- favorite aspect ratios ---------------------------------------------------------------
-    UI.MakeCard(g, 20, 100, 560, 310, Tx("Adv_Favs"), DrawAdvCard2)
+    st.Card2 := UI.MakeCard(g, 20, 100, 600, 310, Tx("Adv_Favs"), DrawAdvCard2)
+    st.FavTgl := UIToggle(g, 20 + 600 - 76, 100 + 12, Cfg.Hotkeys["ratiocycle"].On, AdvFavKeyToggled)
 
     for i, preset in RatioPresets
-        st.Favs[preset] := UIToggle(g, 40 + Mod(i - 1, 2) * 270, 154 + ((i - 1) // 2) * 36, AdvFavHas(prog, preset), AdvFav.Bind(preset))
+        st.Favs[preset] := UIToggle(g, 40 + Mod(i - 1, 2) * 290, 154 + ((i - 1) // 2) * 36, AdvFavHas(prog, preset), AdvFav.Bind(preset))
 
     ; own input: any ratios, separated by commas (21:9, 2.39:1, 1920x800 ...)
-    st.FavEdit := g.AddEdit(UI.Pos(40, 100 + 262, 520, 28) " -E0x200 Background" UI.Hex(UI.FIELD) " c" UI.Hex(UI.TEXT), AdvFavText(prog))
+    st.FavEdit := g.AddEdit(UI.Pos(40, 100 + 262, 560, 28) " -E0x200 Background" UI.Hex(UI.FIELD) " c" UI.Hex(UI.TEXT), AdvFavText(prog))
     st.FavEdit.OnEvent("Change", AdvFavEdit)
 
     ; --- monitor profiles ---------------------------------------------------------------------
-    st.Card3 := UI.MakeCard(g, 20, 426, 560, 244, Tx("Adv_MonOn"), DrawAdvCard3)
-    st.MonTgl := UIToggle(g, 20 + 560 - 76, 426 + 12, prog.MonOn, AdvMonOn)
-
-    items := [Tx("Adv_MonSame")]
-
-    for preset in RatioPresets
-        items.Push(preset)
+    st.Card3 := UI.MakeCard(g, 20, 426, 600, 244, Tx("Adv_MonOn"), DrawAdvCard3)
+    st.MonTgl := UIToggle(g, 20 + 600 - 76, 426 + 12, prog.MonOn, AdvMonOn)
 
     Loop Min(MonitorGetCount(), 4)
     {
@@ -82,41 +80,39 @@ OpenAdvanced(*)
         y := 426 + 56 + (idx - 1) * 44
         prof := prog.Profiles.Has(key) ? prog.Profiles[key] : 0
 
-        ; a drop-down list with an input field: pick a ratio or type any (21:9, 2.39:1, 1920x800 ...)
-        ddl := g.AddComboBox(UI.Pos(20 + 200, y, 130), items)
+        ; ratio: two number fields (type any ratio) and a list of standard ratios
+        st.RI[key] := RatioInput(g, 196, y, prof ? prof.RW : 0, prof ? prof.RH : 0, AdvMonRatioSet.Bind(key), Tx("Adv_MonSame"))
 
-        if (prof && prof.RW > 0)
-            ddl.Text := prof.RW ":" prof.RH
-        else
-            ddl.Choose(1)
-
-        ddl.OnEvent("Change", AdvMonRatio.Bind(key))
-
-        if dark
-            UI.DarkTheme(ddl.Hwnd, "DarkMode_CFD")
-
-        st.Ddl[key] := ddl
-        st.SaveBtn[key] := UIButton(g, 20 + 340, y - 1, 118, 30, Tx("Adv_MonSave") ((prof && prof.Has) ? "  ✔" : "")
+        st.SaveBtn[key] := UIButton(g, 420, y - 1, 118, 30, Tx("Adv_MonSave") ((prof && prof.Has) ? "  ✔" : "")
             , AdvMonSave.Bind(key, idx), "ghost")
-        st.ClearBtn[key] := UIButton(g, 20 + 464, y - 1, 76, 30, Tx("UI_PrefDelete"), AdvMonClear.Bind(key), "ghost")
+        st.ClearBtn[key] := UIButton(g, 544, y - 1, 66, 30, Tx("UI_PrefDelete"), AdvMonClear.Bind(key), "ghost")
     }
 
     AdvApplyState()
+    AdvApplyFavState()
 
-    g.Show("Center w" UI.S(600) " h" UI.S(690))
+    g.Show("Center w" UI.S(640) " h" UI.S(690))
 }
 
 DrawAdvCard1(cv)
 {
-    cv.Text(Tx("Adv_Topmost"), 20, 18, 420, 28, UI.TEXT, 14)
+    cv.Text(Tx("Adv_Topmost"), 20, 18, 460, 28, UI.TEXT, 14)
 }
 
 DrawAdvCard2(cv)
 {
-    for i, preset in RatioPresets
-        cv.Text(preset, 20 + Mod(i - 1, 2) * 270 + 56, 54 + ((i - 1) // 2) * 36 - 2, 150, 28, UI.TEXT, 14)
+    global Cfg
 
-    cv.Text(Tx("Adv_FavsEdit"), 20, 234, 520, 22, UI.MUTED, 11.5)
+    on := Cfg.Hotkeys["ratiocycle"].On
+    tc := on ? UI.TEXT : UI.MUTED
+
+    ; the key of the shortcut that cycles through the favorites (its switch is on the right)
+    cv.Text(Tx("Adv_FavKey", HotkeyText(Cfg.Hotkeys["ratiocycle"].Key)), 200, 16, 310, 22, UI.MUTED, 11.5, false, 2)
+
+    for i, preset in RatioPresets
+        cv.Text(preset, 20 + Mod(i - 1, 2) * 290 + 56, 54 + ((i - 1) // 2) * 36 - 2, 150, 28, tc, 14)
+
+    cv.Text(Tx("Adv_FavsEdit"), 20, 234, 560, 22, tc, 11.5)
 }
 
 DrawAdvCard3(cv)
@@ -129,7 +125,7 @@ DrawAdvCard3(cv)
     tc := AdvState.Prog.MonOn ? UI.TEXT : UI.MUTED
 
     for m in AdvState.Mons
-        cv.Text(Tx("Adv_MonName", m.Idx) "  " m.Size, 20, 56 + (m.Idx - 1) * 44 + 4, 175, 28, tc, 12.5)
+        cv.Text(Tx("Adv_MonName", m.Idx) "  " m.Size, 20, 56 + (m.Idx - 1) * 44 + 4, 170, 28, tc, 12.5)
 }
 
 ; Enables / grays out the monitor rows according to the switch
@@ -142,8 +138,8 @@ AdvApplyState()
 
     on := AdvState.Prog.MonOn ? true : false
 
-    for key, ddl in AdvState.Ddl
-        ddl.Enabled := on
+    for key, ri in AdvState.RI
+        RatioInputEnable(ri, on)
 
     for key, btn in AdvState.SaveBtn
         btn.SetEnabled(on)
@@ -152,7 +148,27 @@ AdvApplyState()
         btn.SetEnabled(on)
 
     ; redraw the card (gray texts)
-    UI.RedrawCard(AdvState.Card3, 560, 244, Tx("Adv_MonOn"), DrawAdvCard3)
+    UI.RedrawCard(AdvState.Card3, 600, 244, Tx("Adv_MonOn"), DrawAdvCard3)
+}
+
+; The favorites depend on the switch of the shortcut "switch aspect ratio": grayed out while it is off
+AdvApplyFavState()
+{
+    global AdvState, Cfg
+
+    if !IsObject(AdvState)
+        return
+
+    on := Cfg.Hotkeys["ratiocycle"].On ? true : false
+
+    try
+        AdvState.FavTgl.Set(on, false, false)
+
+    for preset, tgl in AdvState.Favs
+        tgl.SetEnabled(on)
+
+    AdvState.FavEdit.Enabled := on
+    UI.RedrawCard(AdvState.Card2, 600, 310, Tx("Adv_Favs"), DrawAdvCard2)
 }
 
 ; Shows the state of "always in front" again (the shortcut changes it too)
@@ -208,6 +224,14 @@ AdvTopmost(on)
     prog.AlwaysOnTop := on ? true : false
     ApplyTopmostAll(prog, prog.AlwaysOnTop)
     QueueSave()
+}
+
+; The switch of the shortcut "switch aspect ratio" (the same switch as in the Hotkeys window)
+AdvFavKeyToggled(on)
+{
+    HotkeyToggled("ratiocycle", on)
+    HotkeyRefreshRow("ratiocycle")
+    AdvApplyFavState()
 }
 
 ; A switch of a standard ratio: adds / removes it (own entries of the input field stay)
@@ -311,27 +335,12 @@ AdvCleanProfile(key)
         prog.Profiles.Delete(key)
 }
 
-AdvMonRatio(key, ctrl, *)
+; A ratio was typed / picked for a monitor (0, 0: like the program)
+AdvMonRatioSet(key, w, h)
 {
-    text := Trim(ctrl.Text)
-
     prof := AdvProfile(key)
-
-    if (text = "" || text = Tx("Adv_MonSame"))
-    {
-        prof.RW := 0
-        prof.RH := 0
-    }
-    else
-    {
-        r := ParseRatio(text)
-
-        if !r
-            return                          ; still being typed
-
-        prof.RW := r.W
-        prof.RH := r.H
-    }
+    prof.RW := w
+    prof.RH := h
 
     AdvCleanProfile(key)
     QueueSave()
@@ -395,7 +404,13 @@ AdvMonClear(key, *)
     if prog.Profiles.Has(key)
         prog.Profiles.Delete(key)
 
-    AdvState.Ddl[key].Choose(1)
+    ri := AdvState.RI[key]
+    ri.Busy := true
+    ri.EdW.Value := ""
+    ri.EdH.Value := ""
+    ri.Busy := false
+    RatioInputSelect(ri, 0, 0)
+
     AdvState.SaveBtn[key].SetLabel(Tx("Adv_MonSave"))
     QueueSave()
     RescanAll()
