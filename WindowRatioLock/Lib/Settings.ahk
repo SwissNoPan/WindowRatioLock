@@ -184,7 +184,7 @@ OpenSettings(*)
 
 DrawSidebarCard(cv)
 {
-    cv.Text("V.2.2", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
+    cv.Text("V.3.0", 150, 12, 80, 24, UI.MUTED, 11, false, 2)
     cv.RRect(20, 330, 210, 1, 0.5, UI.BORDER)
     cv.Text(Tx("UI_LockActive"), 20, 338, 170, 28, UI.TEXT, 13.5)
     cv.Text(Tx("UI_Autostart"), 20, 370, 170, 28, UI.TEXT, 13.5)
